@@ -18,7 +18,7 @@ local function ellipse(x,y,cx,cy,rx,ry)
   return ((x-cx)/rx)^2+((y-cy)/ry)^2 <= 1
 end
 
-local function paint(season, gx, gy, width, pixels)
+local function paint(season, gx, gy, width, pixels, no_moon)
   local x,y=gx/width,gy/pixels
   local ridge = .49 + .075*math.sin(10*x+1) + .045*math.sin(21*x) + .022*math.cos(37*x)
   local near = .64 + .09*math.sin(10*x-1) + .035*math.cos(24*x+.3)
@@ -28,7 +28,7 @@ local function paint(season, gx, gy, width, pixels)
   if y>near then col=4 end
   if y>.82+.025*math.sin(20*x) then col=2 end
   if y>.84 and h%29==0 then col=5 end
-  if ellipse(x,y,.83,.19,.045,.105) then col=7 end
+  if not no_moon and ellipse(x,y,.83,.19,.045,.105) then col=7 end
 
   if season=="summer" then
     if ellipse(x,y,.12,.91,.09,.045) or ellipse(x,y,.88,.93,.09,.037) then col=5 end
@@ -65,27 +65,31 @@ function M.ranges(row, width, box, line)
   return {{0,left},{right,width}}
 end
 
-function M.draw(dashboard, season, namespace)
+function M.draw(dashboard, season, namespace, festival, time)
   local buf,win=dashboard.buf,dashboard.win
   local width,height=vim.api.nvim_win_get_width(win),vim.api.nvim_win_get_height(win)
   vim.api.nvim_buf_clear_namespace(buf,marks,0,-1)
   if height<12 or width<32 then return end
-  local pal=assert(scenes[season])
+  local moving = time and require("jieqi.motion").frame(festival,time,width,2*height) or {}
+  local pal=vim.list_extend(vim.deepcopy(assert(scenes[season])),{"#B34A4D","#F6CC8C"})
+  local no_moon=time~=nil and festival=="mid_autumn"
   local glyph=vim.fn.strdisplaywidth("▀")==1 and "▀" or " "
-  for up,u in ipairs(pal) do
-    for down,d in ipairs(pal) do
-      vim.api.nvim_set_hl(namespace,"JieqiCanvas"..up..down,{fg=u,bg=d})
+  if not time then
+    for up,u in ipairs(pal) do
+      for down,d in ipairs(pal) do
+        vim.api.nvim_set_hl(namespace,"JieqiCanvas"..up..down,{fg=u,bg=d})
+      end
     end
   end
 
-  local original=#dashboard.lines
+  local original=dashboard.jieqi_unpadded or #dashboard.lines
   local box={top=math.max(0,dashboard.row-1),bottom=original+1,
     left=math.max(0,math.floor(dashboard.col)-2),
     right=math.ceil(dashboard.col+dashboard.opts.width*#dashboard.panes+
       dashboard.opts.pane_gap*(#dashboard.panes-1))+2}
-  if original<height then
+  if vim.api.nvim_buf_line_count(buf)<height then
     local pad={}
-    for row=original+1,height do
+    for row=vim.api.nvim_buf_line_count(buf)+1,height do
       dashboard.lines[row]=""
       pad[#pad+1]=""
     end
@@ -98,8 +102,8 @@ function M.draw(dashboard, season, namespace)
     for _,span in ipairs(ranges) do
       local chunks={}
       for x=span[1],span[2]-1 do
-        local down=paint(season,x,2*row+1,width,2*height)
-        local up=paint(season,x,2*row,width,2*height)
+        local down=moving[(2*row+1)*width+x] or paint(season,x,2*row+1,width,2*height,no_moon)
+        local up=moving[2*row*width+x] or paint(season,x,2*row,width,2*height,no_moon)
         local name="JieqiCanvas"..up..down
         local char=up==down and " " or glyph
         local prev=chunks[#chunks]

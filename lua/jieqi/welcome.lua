@@ -9,6 +9,51 @@ local palettes = {
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
 local namespace = vim.api.nvim_create_namespace("jieqi-welcome")
 local painted, boards = {}, {}
+local timer, current, epoch, queued
+local focused = true
+
+local function allowed_motion()
+  local g=vim.g.jieqi_welcome_motion
+  return g~=false and g~=0 and vim.env.NVIM_JIEQI_MOTION~="0"
+end
+
+local function stop_motion()
+  if timer and not timer:is_closing() then timer:stop() end
+  current=nil
+end
+
+local function active_board()
+  local b=vim.api.nvim_get_current_buf()
+  local board=boards[b]
+  if board and board.view.win==vim.api.nvim_get_current_win() then return board end
+end
+
+local function sync_motion()
+  local board=active_board()
+  if not (focused and allowed_motion() and board and board.festival
+        and require("jieqi.motion").supports(board.festival)) then
+    stop_motion()
+    return
+  end
+  if current==board then return end
+  stop_motion()
+  current,epoch=board,vim.uv.hrtime()
+  timer=timer or assert(vim.uv.new_timer())
+  timer:start(0,200,function()
+    if queued then return end
+    queued=true
+    vim.schedule(function()
+      queued=false
+      if not current or current~=active_board() or not allowed_motion() or not focused then
+        stop_motion()
+        return
+      end
+      local t=(vim.uv.hrtime()-epoch)/1e9
+      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t)
+    end)
+  end)
+end
+
 
 function M.season(iso)
   local y, month = require("jieqi.dates").parse(iso)
@@ -52,7 +97,7 @@ function M.sections()
     function(dashboard)
       local c=require("jieqi").context()
       local season,style=M.season(c.date)
-      boards[dashboard.buf]={ view=dashboard, season=season }
+      boards[dashboard.buf]={ view=dashboard, season=season, festival=c.festival }
       theme_window(dashboard,style)
       local head={"节 序",style.name,c.date}
       if c.festival then
@@ -81,10 +126,32 @@ function M.attach(snacks)
     for buf,board in pairs(boards) do
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
         and vim.api.nvim_win_get_buf(board.view.win)==buf then
+        board.view.jieqi_unpadded=#board.view.lines
         require("jieqi.canvas").draw(board.view,board.season,namespace)
       end
     end
+    sync_motion()
   end})
+  vim.api.nvim_create_autocmd({"WinEnter","BufEnter"},{group=group,callback=function()
+    vim.schedule(sync_motion)
+  end})
+  vim.api.nvim_create_autocmd({"WinLeave","BufLeave","FocusLost"},{group=group,callback=function(event)
+    if event.event=="FocusLost" then focused=false end
+    stop_motion()
+  end})
+  vim.api.nvim_create_autocmd("FocusGained",{group=group,callback=function()
+    focused=true; vim.schedule(sync_motion)
+  end})
+  vim.api.nvim_create_autocmd("VimLeavePre",{group=group,callback=function()
+    stop_motion()
+    if timer and not timer:is_closing() then timer:close() end
+    timer=nil
+  end})
+  vim.api.nvim_create_user_command("JieqiMotion",function()
+    vim.g.jieqi_welcome_motion=allowed_motion() and 0 or 1
+    if active_board() then snacks.dashboard.update() end
+    sync_motion()
+  end,{force=true})
   vim.api.nvim_create_autocmd("User",{group=group,pattern="JieqiDateChanged",callback=function()
     if vim.bo.filetype=="snacks_dashboard" then snacks.dashboard.update() end
   end})

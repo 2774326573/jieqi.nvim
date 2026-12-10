@@ -49,6 +49,8 @@ require("jieqi").setup({
 
 若只给欢迎页配色，设置 `editor_themes = false` 保持编辑区的主题。已有 Snacks Dashboard 的配置可设置 `welcome = false`，在 Snacks 初始化后、`UIEnter` 前调用 `require("jieqi.welcome").attach(require("snacks"))`。保留原菜单，用春、夏、秋、冬的字符风景覆盖整个欢迎窗口，中央菜单单独留白；退出欢迎页恢复原高亮。按 `i` 或运行 `:JieqiArt` 打开当天季节的原创 SVG，未把 SVG 作为终端内联背景，也不会自动打开外部程序。
 
+节日当天欢迎页播对应动画：春节烟花、元宵灯笼、清明雨、端午龙舟、七夕星光、中秋月升、重阳秋叶、冬至飞雪。平日静态；动画只刷新字符画层，离开欢迎页或失焦时暂停。`:JieqiMotion` 可临时切换；`NVIM_JIEQI_MOTION=0` 可在启动前禁用。
+
 ## 操作
 
 | 命令 / 按键 | 用途 |
