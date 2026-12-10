@@ -48,21 +48,19 @@ end
 
 local marks = vim.api.nvim_create_namespace("jieqi-canvas")
 
--- Returned ranges are in screen cells. The central panel (including blank
--- rows) and any text overflowing it are excluded, not covered by virtual text.
-function M.ranges(row, width, box, line)
-  local left,right=0,0
-  if row>=box.top and row<box.bottom then left,right=box.left,box.right end
-  local a=line:find("%S")
-  if a then
-    local a_cell=vim.fn.strdisplaywidth(line:sub(1,a-1))
-    local b_cell=vim.fn.strdisplaywidth((line:gsub("%s+$","")))
-    if left==right then left,right=a_cell,b_cell
-    else left,right=math.min(left,a_cell),math.max(right,b_cell) end
+-- Draw scenery through whitespace in both panes. Keep each visible glyph
+-- (including its extra cell for wide characters) unobstructed.
+function M.ranges(width, line)
+  local ranges,col={},0
+  for start,stop in line:gmatch("()%S+()") do
+    local first=math.min(width,vim.fn.strdisplaywidth(line:sub(1,start-1)))
+    local last=math.min(width,vim.fn.strdisplaywidth(line:sub(1,stop-1)))
+    if first>col then ranges[#ranges+1]={col,first} end
+    col=last
+    if col>=width then break end
   end
-  left,right=math.max(0,math.min(width,left)),math.max(0,math.min(width,right))
-  if left==right then return {{0,width}} end
-  return {{0,left},{right,width}}
+  if col<width then ranges[#ranges+1]={col,width} end
+  return ranges
 end
 
 function M.draw(dashboard, season, namespace, festival, time)
@@ -82,11 +80,6 @@ function M.draw(dashboard, season, namespace, festival, time)
     end
   end
 
-  local original=dashboard.jieqi_unpadded or #dashboard.lines
-  local box={top=math.max(0,dashboard.row-1),bottom=original+1,
-    left=math.max(0,math.floor(dashboard.col)-2),
-    right=math.ceil(dashboard.col+dashboard.opts.width*#dashboard.panes+
-      dashboard.opts.pane_gap*(#dashboard.panes-1))+2}
   if vim.api.nvim_buf_line_count(buf)<height then
     local pad={}
     for row=vim.api.nvim_buf_line_count(buf)+1,height do
@@ -98,7 +91,7 @@ function M.draw(dashboard, season, namespace, festival, time)
     vim.bo[buf].modifiable=false
   end
   for row=0,height-1 do
-    local ranges=M.ranges(row,width,box,dashboard.lines[row+1] or "")
+    local ranges=M.ranges(width,dashboard.lines[row+1] or "")
     for _,span in ipairs(ranges) do
       local chunks={}
       for x=span[1],span[2]-1 do

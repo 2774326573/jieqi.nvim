@@ -113,6 +113,41 @@ local function show_key_first(item)
   return item
 end
 
+local function menu_sections(dashboard)
+  local presets=vim.deepcopy(dashboard.opts.preset.keys)
+  local tools={
+    {desc="节序清单",key="t",action=":JieqiList"},
+    {desc="打开月历",key="C",action=":JieqiCalendar"},
+    {desc="天气与动画设置",key="w",action=":JieqiSettings"},
+    {desc="打开四季插画",key="i",action=":JieqiArt",padding=1},
+  }
+  local width,rows=0,{}
+  for _,list in ipairs({presets,tools}) do
+    for _,item in ipairs(list) do
+      if type(item)=="table" and not item.text then
+        show_key_first(item)
+        if item.text then
+          local chunks={}
+          for _,chunk in ipairs(item.text) do chunks[#chunks+1]=chunk[1] end
+          local text=table.concat(chunks)
+          if not text:find("\n",1,true) then
+            local cells=vim.api.nvim_strwidth(text)
+            width=math.max(width,cells)
+            rows[#rows+1]={item=item,cells=cells}
+          end
+        end
+      end
+    end
+  end
+  for _,row in ipairs(rows) do
+    local item=row.item
+    item.text[#item.text+1]={(" "):rep(width-row.cells)}
+    item.align="center"
+  end
+  presets.gap,presets.padding=1,1
+  return {presets,tools}
+end
+
 function M.sections()
   return {
     function(dashboard)
@@ -144,18 +179,7 @@ function M.sections()
       end
       return {header=table.concat(head,"\n"),padding=2}
     end,
-    {
-      function(dashboard)
-        local items=vim.deepcopy(dashboard.opts.preset.keys)
-        for _,item in ipairs(items) do show_key_first(item) end
-        return items
-      end,
-      gap=1,padding=1,
-    },
-    show_key_first({desc="节序清单",key="t",action=":JieqiList"}),
-    show_key_first({desc="打开月历",key="C",action=":JieqiCalendar"}),
-    show_key_first({desc="天气与动画设置",key="w",action=":JieqiSettings"}),
-    show_key_first({desc="打开四季插画",key="i",action=":JieqiArt",padding=1}),
+    menu_sections,
     {section="startup",enabled=function() return pcall(require,"lazy.stats") end},
   }
 end
@@ -199,7 +223,6 @@ function M.attach(snacks)
     for buf,board in pairs(boards) do
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
         and vim.api.nvim_win_get_buf(board.view.win)==buf then
-        board.view.jieqi_unpadded=#board.view.lines
         require("jieqi.canvas").draw(board.view,board.season,namespace)
       end
     end
