@@ -118,7 +118,14 @@ end
 function M.clock(now)
   now=now or os.time()
   local _,city=daylight(now)
-  return city and ("城市时间 "..os.date("!%H:%M",city)) or ("本机时间 "..os.date("%H:%M",now))
+  local time=city and os.date("!%H:%M",city) or os.date("%H:%M",now)
+  return (city and "城市时间 " or "本机时间 ")..time,time
+end
+function M.light(season,now)
+  now=now or os.time()
+  local _,t=M.clock(now)
+  local rise,set=M.sun(now)
+  return require("jieqi.landscape").light(season,t,rise,set)
 end
 function M.sun(now)
   local d,city,today=daylight(now or os.time())
@@ -191,3 +198,4 @@ function M.commands(redraw)
   end,{force=true})
 end
 return M
+

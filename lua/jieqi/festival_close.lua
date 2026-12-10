@@ -1,0 +1,384 @@
+-- Original two-pixel terminal scenes. Color indices share the 24 slots used by
+-- the lantern renderer, but each scene has its own architecture and silhouette.
+local mix=require("jieqi.lantern_street").mix
+local M={}
+local floor,abs,sin,cos=math.floor,math.abs,math.sin,math.cos
+local function clamp(x) return math.max(0,math.min(1,x)) end
+local colors={
+  spring_festival={"8CA9B5","CEB39B","A26E5C","564353","8D5A52","A77256","602E39","3B242D","7B7776","9A8276","CBA87B","5C4850","D64B45","FBB777","913D4C","884F50","FFE0A3","222B3C","4C5867","B44949","C9916E","805743","846567","B78056"},
+  qingming={"829CA2","BBCAC1","657F7D","405C61","79938C","506D6B","354F54","263E45","657D79","8C9F96","B8C7B5","506962","7FAD98","C3D5C0","578776","647977","D7E2D6","293D45","48616A","718780","B1B295","657A68","54767C","A7BEB8"},
+  dragon_boat={"86B5C7","C8D9CC","668987","446E6C","52897C","8DB8A4","355958","2B4F4F","4B8D89","74AFA7","C1D7BB","407E7C","D55A44","F6D576","A73F3A","A97046","F7CB81","233D4A","486674","A34738","C58B63","825642","617847","A3DBD1"},
+  qixi={"798AAE","B8ACC2","7C748D","44415F","826779","AD8994","59445B","382F4A","807886","9E8898","C5AFBB","67536B","AD739C","EDB9C8","6F527E","856280","F4D6AF","2A2B44","595274","A578A5","C6998D","806173","696992","CFABC1"},
+  mid_autumn={"829BAC","D5BF9F","7C8770","4E5F59","8F8965","BA9F68","625F4D","353E3D","746D60","A29676","D4BF90","666951","B66E48","E6BB64","977443","807556","FFF0BC","25333C","57635A","AF825C","C6996D","82694F","63764D","F3D18A"},
+  double_ninth={"87A0AA","D8C5A4","9E8F69","676754","B28F5E","CEA672","756047","434747","8C8372","AD9E80","DACC9F","6A6657","C47944","F8D675","A46A41","978052","F6DBA9","323C45","5C665B","977352","C49973","7E694F","75804E","DFC679"},
+  winter_solstice={"85A5BA","C0D1DB","667E93","3E526A","966955","BF8B63","664D49","3F3945","7F7E82","A09387","CCBAAA","605B67","BB604A","F6B87A","975A4B","997962","FFF1D6","2C394E","56627A","A46D5C","BD8F75","795D54","787183","D9EAF3"},
+}
+local function shade(x,f)
+  local n=tonumber(x,16)
+  local function c(d) return floor((floor(n/d)%256)*f+.5) end
+  return ("#%02x%02x%02x"):format(c(65536),c(256),c(1))
+end
+function M.palette(v,light)
+  local target=colors[v.id]
+  local pal={}
+  local dusk=clamp((.56-light.daylight)/.40)
+  local festive=v.id=="spring_festival" or v.id=="mid_autumn" or v.id=="winter_solstice" or v.id=="qixi"
+  local warm=({spring_festival="#FFAA63",mid_autumn="#FFE1A0",winter_solstice="#FFCC8B",qixi="#FFD9AB"})[v.id]
+  local step=clamp((v.near-.4)/.6)
+  for i,c in ipairs(target) do
+    local night=mix(shade(c,i<5 and .36 or .39),i<5 and "#283453" or "#292636",.36)
+    pal[i]=mix(night,"#"..c,light.daylight)
+  end
+  if festive then
+    for _,i in ipairs({13,14,16,17}) do
+      pal[i]=mix(pal[i],warm,dusk*step*(i==17 and .94 or i==14 and .70 or .34))
+    end
+  end
+  if v.id=="mid_autumn" then pal[24]=mix(pal[24],"#FFF2C3",dusk*.90) end
+  if v.id=="winter_solstice" then
+    pal[24]=mix(pal[24],"#AEC9E1",dusk*.55)
+    pal[6]=mix(pal[6],"#C78A69",.36+dusk*.20)
+    pal[10]=mix(pal[10],"#AB765C",.42+dusk*.22)
+  end
+  if v.cue=="midnight" then
+    pal[24]="#F4868C"
+  end
+  return pal
+end
+-- Rasterize a normalised set with inexpensive bounded primitives. The camera
+-- samples this plate; it never moves the dashboard text or its hit targets.
+local X,Y=184,106
+local function painter()
+  local p={}
+  local function region(c,x0,y0,x1,y1,inside)
+    local l,r=math.max(0,math.ceil(x0*(X-1))),math.min(X-1,floor(x1*(X-1)))
+    local a,b=math.max(0,math.ceil(y0*(Y-1))),math.min(Y-1,floor(y1*(Y-1)))
+    for j=a,b do
+      local y=j/(Y-1)
+      for i=l,r do
+        if not inside or inside(i/(X-1),y) then p[j*X+i]=c end
+      end
+    end
+  end
+  local function rect(c,x,y,w,h) region(c,x,y,x+w,y+h) end
+  local function ell(c,x,y,w,h)
+    region(c,x-w,y-h,x+w,y+h,function(a,b) return ((a-x)/w)^2+((b-y)/h)^2<=1 end)
+  end
+  local function poly(c,...)
+    local q={...}; local xmin,ymin,xmax,ymax=1,1,0,0
+    for i=1,#q,2 do
+      xmin,ymin=math.min(xmin,q[i]),math.min(ymin,q[i+1])
+      xmax,ymax=math.max(xmax,q[i]),math.max(ymax,q[i+1])
+    end
+    region(c,xmin,ymin,xmax,ymax,function(x,y)
+      local hit=false
+      local j=#q-1
+      for i=1,#q,2 do
+        local a,b=q[i+1],q[j+1]
+        if (a>y)~=(b>y) and x<(q[j]-q[i])*(y-a)/(b-a)+q[i] then hit=not hit end
+        j=i
+      end
+      return hit
+    end)
+  end
+  local function line(c,x,y,b,d,w)
+    w=w or .005
+    local dx,dy=b-x,d-y
+    local len=math.sqrt(dx*dx+dy*dy)
+    if len<.0001 then return end
+    local nx,ny=-dy*w/len,dx*w/len
+    poly(c,x+nx,y+ny,b+nx,d+ny,b-nx,d-ny,x-nx,y-ny)
+  end
+  return {p=p,r=rect,e=ell,g=poly,l=line}
+end
+local function base(d,sky)
+  d.r(1,0,0,1,1); d.r(2,0,.31,1,.29)
+  d.g(3,0,.45,.11,.32,.20,.37,.33,.24,.54,.43,.69,.32,.79,.38,.91,.29,1,.39,1,.65,0,.65)
+  d.g(4,0,.48,.13,.41,.23,.47,.41,.38,.58,.52,.78,.41,1,.46,1,.70,0,.70)
+  d.r(9,0,.58,1,.42)
+  if sky then d.r(2,0,.44,1,.035) end
+end
+local function tiled(d,from,to,y)
+  local l,r,g=d.l,d.r,d.g
+  g(8,from,y+.06,from+.06,y,to-.07,y-.025,to,y+.07,to,y+.105,from,y+.095)
+  l(4,from,y+.073,to,y+.085,.013); l(3,from,y+.049,to-.008,y+.067,.008)
+  for i=0,20 do
+    local x=from+i*(to-from)/21
+    l(7,x,y+.034,x-.023,y+.074,.0026)
+  end
+end
+local function person(d,x,y,h,accent,t,action)
+  local e,g,l=d.e,d.g,d.l
+  local shift=action=="walk" and (t and sin(t*2+x*7)*.016 or 0) or 0
+  e(12,x,y+.008,.231*h,.087*h)
+  l(18,x-.08*h,y-.28*h,x-(.11+shift)*h,y,.043*h)
+  l(18,x+.07*h,y-.28*h,x+(.112+shift)*h,y-.012,.041*h)
+  g(accent,x-.125*h,y-.70*h,x+.075*h,y-.72*h,x+.16*h,y-.23*h,x-.16*h,y-.24*h)
+  e(21,x+.01*h,y-.84*h,.112*h,.145*h)
+  e(18,x-.012*h,y-.904*h,.111*h,.071*h)
+  if action=="hang" then
+    l(accent,x+.075*h,y-.67*h,x+.29*h,y-.94*h,.038*h)
+    e(21,x+.292*h,y-.949*h,.048*h,.051*h)
+  else
+    l(accent,x+.086*h,y-.64*h,x+.205*h,y-.45*h,.043*h)
+  end
+end
+local function ground(d,top,lo)
+  d.g(10,0,top,1,top-.025,1,1,0,1)
+  for i=1,7 do
+    local y=top+i*i*.006
+    d.l(12,0,y,1,y-.014,.003)
+  end
+  for i=-3,6 do d.l(lo or 11,.49+i*.026,top,.5+i*.21,1,.003) end
+end
+local function lamp(d,x,y,s,t)
+  x=x+(t and sin(t*.7+y)*.005 or 0)
+  d.l(8,x,y-s*.8,x,y-s*.27,.003)
+  d.e(15,x,y,s*.46,s*.58); d.e(13,x,y,s*.39,s*.48)
+  d.e(14,x-.06*s,y,s*.18,s*.43)
+  d.l(15,x,y+s*.50,x,y+s*.72,.003)
+end
+local function spring(d,v,L,t)
+  base(d); ground(d,.67)
+  local r,e,g,l=d.r,d.e,d.g,d.l
+  if v.cue=="midnight" then
+    -- Distant fireworks stay behind the roof. Near ground sparks are drawn last.
+    for j,f in ipairs({{.17,.161,.12},{.83,.115,.135},{.468,.055,.067}}) do
+      local phase=(j*.31+(t or .3)*.29)%1
+      local x,y,spread=f[1],f[2],f[3]*(.44+.57*phase)
+      local ink=j%2==0 and 24 or 17
+      for i=1,15 do
+        local a=i*math.pi*2/15+j*.23
+        local dx,dy=cos(a)*spread,sin(a)*spread*.92
+        l(ink,x+dx*.36,y+dy*.36,x+dx*.75,y+dy*.78,.0031)
+        e(i%3==0 and 17 or ink,x+dx,y+dy+.006,.0042,.0065)
+      end
+    end
+  end
+  g(5,0,.25,.35,.32,.35,.69,0,.81);g(6,.65,.27,1,.18,1,.82,.65,.69)
+  r(5,.32,.210,.35,.48);tiled(d,.20,.81,.14)
+  r(8,.34,.24,.33,.45);r(22,.36,.26,.28,.43);r(7,.38,.28,.23,.40)
+  r(8,.494,.28,.01,.37)
+  for i=0,8 do l(6,.385+i*.024,.285,.385+i*.024,.65,.002) end
+  r(17,.505,.295,.095,.331)
+  r(8,.52,.31,.079,.295)
+  for i=0,4 do r(16,.53+i*.012,.35,.003,.19) end
+  r(12,.35,.661,.32,.041);r(11,.32,.708,.37,.013)
+  if v.near>.53 then
+    for _,x in ipairs({.350,.622}) do
+      r(15,x,.29,.025,.327);r(13,x+.005,.30,.014,.307)
+      for i=0,4 do r(14,x+.009,.323+i*.054,.006,.024) end
+    end
+    r(13,.405,.244,.188,.031)
+    for i=0,3 do r(14,.421+i*.047,.25,.020,.009) end
+    lamp(d,.22,.337,.094,t);lamp(d,.78,.301,.088,t)
+  end
+  for _,x in ipairs({.16,.82}) do
+    r(22,x-.054,.712,.111,.126);e(11,x,.714,.052,.032)
+    e(23,x,.672,.060,.052);e(13,x+.020,.655,.029,.032)
+  end
+  person(d,.37,.81,.248,20,t,v.stage=="setup" and "hang" or "walk")
+  if v.near>.66 then person(d,.582,.79,.232,19,t,"walk") end
+  if v.stage=="festival" then person(d,.45,.736,.151,23,t,"walk") end
+  if v.cue=="vigil" or v.cue=="midnight" then
+    for i=1,12 do
+      local xx=.702+(i%3)*.014; local y=.72+.011*i
+      l(13,xx,y,xx+.012,y-.009,.0055)
+    end
+    if v.cue=="midnight" then
+      local phase=(t or .2)*2.4
+      for i=1,14 do
+        local x=.728+sin(i*2.49+phase)*(.016+i*.0025)
+        local y=.865-((i*.037+phase*.09)%.145)
+        l(i%3==0 and 24 or 17,x,y,x+.012*sin(i),y-.012,.0028)
+      end
+    end
+  end
+end
+local function qing(d,v,L,t)
+  base(d);ground(d,.64,24)
+  local r,e,g,l=d.r,d.e,d.g,d.l
+  g(5,0,.22,.34,.27,.40,.67,0,.72)
+  for i=1,8 do l(6,0,.25+i*.049,.348,.30+i*.037,.003) end
+  tiled(d,0,.52,.15);r(8,.12,.235,.036,.492);r(7,.15,.245,.009,.474)
+  g(3,.72,.41,1,.30,1,.70,.72,.60);tiled(d,.69,1,.349)
+  l(22,.96,.75,.86,.28,.023);l(22,.89,.51,.70,.36,.008)
+  for i=1,6 do e(13,.72+i*.047,.362+sin(i*2)*.028,.05,.036) end
+  for i=1,13 do
+    local a=(i*.381)%1
+    e(12,a,.71+i%3*.082,.048,.013);l(24,a-.025,.712+i%3*.082,a+.02,.707+i%3*.082,.002)
+  end
+  local ux=v.stage=="depart" and .64 or .49
+  person(d,ux,.825,.23,19,t,"walk")
+  local uy=.583
+  g(8,ux-.128,uy+.032,ux-.080,uy-.038,ux-.025,uy-.075,ux+.038,uy-.074,ux+.097,uy-.037,ux+.123,uy+.032)
+  g(13,ux-.114,uy+.010,ux-.062,uy-.050,ux+.012,uy-.075,ux+.077,uy-.042,ux+.108,uy+.014)
+  l(11,ux,uy-.071,ux+.017,uy+.124,.0038)
+  if v.stage=="festival" then person(d,.67,.689,.128,23,t,"walk") end
+  if v.stage~="depart" then
+    for i=1,38 do
+      local x=(i*.6182)%1; local y=(i*.371+(t or .4)*.13)%1
+      if (x>.35 or y>.36) and not (abs(x-ux)<.135 and y>.50 and y<.637)
+      then l(i%3==0 and 24 or 13,x,y,x-.013,y+.043,.0019) end
+    end
+  end
+end
+local function dragon(d,v,L,t)
+  base(d,true); local r,e,g,l=d.r,d.e,d.g,d.l
+  g(5,0,.48,.23,.50,.48,.52,.68,.49,1,.48,1,.59,0,.64)
+  r(9,0,.59,1,.41)
+  for i=1,33 do
+    local x=(i*.618)%1;local y=.59+(i*.073)% .40
+    local w=.028+(y-.57)*.21
+    local step=(t and sin(t*.95+i)*.012 or 0)
+    l(i%3==0 and 24 or 12,x+step,y,x+w+step,y-.009,.0037)
+  end
+  g(8,0,.70,.21,.78,.37,1,0,1);g(22,0,.718,.20,.797,.345,1,0,1)
+  for i=1,8 do l(11,0,.746+i*.035,.20+i*.016,.815+i*.035,.004) end
+  local off=(v.stage=="depart" and -.13 or v.stage=="setup" and -.08 or 0)+(t and sin(t*1.1)*.010 or 0)
+  local function x(a)return off+a end
+  g(8,x(.245),.683,x(.78),.692,x(.91),.642,x(.798),.810,x(.352),.807)
+  g(13,x(.278),.699,x(.77),.71,x(.875),.681,x(.782),.785,x(.354),.782)
+  l(14,x(.32),.72,x(.80),.731,.010)
+  for i=1,5 do
+    local px=x(.37+i*.066)
+    person(d,px,.731,.136,i%2==0 and 20 or 19,t,"row")
+    local f=t and sin(t*3+i*.20)*.021 or 0
+    l(22,px+.012,.655,px+.076+f,.833,.004)
+    l(14,px+.064+f,.817,px+.083+f,.853,.008)
+  end
+  g(15,x(.792),.742,x(.821),.632,x(.84),.554,x(.900),.562,x(.913),.607,x(.962),.602,x(.956),.648,x(.895),.658,x(.881),.724)
+  g(14,x(.827),.687,x(.854),.584,x(.893),.590,x(.916),.623,x(.947),.617,x(.930),.643,x(.883),.641,x(.857),.69)
+  e(18,x(.888),.610,.012,.021);e(17,x(.884),.603,.004,.007)
+  l(13,x(.850),.575,x(.808),.529,.007);l(13,x(.875),.574,x(.894),.522,.007)
+  for i=1,8 do
+    local u=x(.38+i*.065); l(24,u,.821+sin(i)*.017,u+.024,.818+sin(i)*.016,.003)
+  end
+  person(d,.11,.924,.25,20,t,v.stage=="setup" and "hang" or "walk")
+end
+local function timber_window(d,a,b,y,z)
+  local r,l=d.r,d.l
+  r(22,a,y,b-a,z-y);r(1,a+.028,y+.039,b-a-.056,z-y-.073)
+  r(2,a+.028,y+(z-y)*.65,b-a-.056,(z-y)*.35-.034)
+  for i=1,4 do
+    local xx=a+i*(b-a)/5; r(7,xx,y,.009,z-y)
+  end
+  for i=1,2 do l(7,a,y+(z-y)*i/3,b,y+(z-y)*i/3,.010) end
+end
+local function table_top(d,x,y,w)
+  d.g(7,x,y,x+w,y-.035,x+w+.042,y+.120,x-.05,y+.147)
+  d.g(10,x+.012,y+.005,x+w-.015,y-.025,x+w+.029,y+.096,x-.037,y+.122)
+  d.l(8,x-.042,y+.143,x-.049,y+.265,.009)
+  d.l(8,x+w+.035,y+.114,x+w+.041,y+.223,.009)
+end
+local function qixi(d,v,L,t)
+  local r,e,g,l=d.r,d.e,d.g,d.l
+  r(5,0,0,1,1);g(7,0,.11,.26,.19,.24,1,0,1);g(6,.69,.22,1,.12,1,1,.76,1)
+  timber_window(d,.23,.77,.032,.654)
+  if L.daylight<.44 then
+    for i=1,13 do
+      local x=.266+(i*.263)% .45;local y=.078+(i*.173)% .293
+      if (x-.23)%.108>.016 and abs(y-.24)>.018 then e(i%5==0 and 17 or 11,x,y,.0044,.0065) end
+    end
+  end
+  r(8,0,.65,1,.35);r(10,0,.76,1,.24);table_top(d,.28,.713,.45)
+  g(13,.376,.746,.566,.712,.620,.822,.34,.853)
+  for i=1,12 do l(i%2==0 and 14 or 24,.36,.768,.599,.727+i*.007,.0026) end
+  e(15,.554,.761,.061,.024);e(11,.553,.753,.055,.021)
+  local q=(t and sin(t*1.4) or 0)*.025
+  l(17,.46,.77,.62+q,.66,.003)
+  e(14,.644,.697,.043,.032); e(8,.64,.695,.021,.013);l(15,.642,.688,.641,.648,.003)
+  g(22,.645,.682,.615,.463,.72,.431,.705,.692)
+  l(24,.631,.511,.714,.495,.003);l(24,.634,.569,.712,.558,.003);l(24,.642,.620,.704,.615,.003)
+  person(d,.31,.907,.30,23,t,v.stage=="festival" and "hang" or "walk")
+  if v.stage=="festival" then person(d,.83,.874,.25,19,t,"walk") end
+end
+local function mid(d,v,L,t)
+  base(d);ground(d,.67)
+  local r,e,g,l=d.r,d.e,d.g,d.l
+  if L.daylight<.52 then e(11,.653,.188,.061,.084);e(24,.654,.185,.052,.074) end
+  g(5,0,.48,.28,.46,.40,.62,0,.72);tiled(d,0,.42,.36)
+  g(6,.75,.50,1,.44,1,.77,.72,.69);tiled(d,.70,1,.365)
+  l(22,0,.031,.32,.22,.015);l(22,.119,.103,.28,.048,.009);l(22,.214,.152,.372,.106,.006)
+  for i=1,17 do
+    local x=(i*.263)% .38; local y=.024+(i*.173)% .23
+    e(i%3==0 and 14 or 23,x,y,.033,.022)
+  end
+  if v.near>.55 then
+    table_top(d,.33,.698,.35);e(17,.5,.748,.098,.046);e(11,.50,.742,.083,.036)
+    for i=1,3 do
+      local x=.45+(.048*i);e(15,x,.742,.022,.019);e(14,x,.736,.021,.015)
+      l(16,x-.011,.730,x+.009,.741,.002)
+    end
+    for _,x in ipairs({.370,.636}) do e(17,x,.792,.033,.021);e(13,x,.789,.022,.012) end
+  end
+  person(d,.25,.94,.29,20,t,v.stage=="setup" and "hang" or "walk")
+  if v.stage=="festival" then person(d,.78,.924,.25,19,t,"walk");person(d,.69,.929,.18,23,t,"walk") end
+end
+local function ninth(d,v,L,t)
+  base(d);local r,e,g,l=d.r,d.e,d.g,d.l
+  g(5,0,.48,.11,.39,.31,.44,.54,.31,.82,.36,1,.29,1,1,0,1)
+  g(7,0,.54,.19,.48,.37,.54,.61,.42,.85,.54,1,.41,1,1,0,1)
+  g(10,.29,1,.455,.54,.618,.49,.51,.66,.768,1)
+  for i=0,8 do
+    local y=.562+i*i*.0061
+    l(12,.45-(y-.56)*.33,y,.54+(y-.56)*.52,y-.017,.0038)
+  end
+  tiled(d,.47,.97,.20)
+  for _,x in ipairs({.52,.69,.91}) do r(22,x,.297,.026,.299);r(8,x,.299,.007,.298) end
+  l(8,.497,.53,.945,.513,.010); l(22,.50,.496,.948,.476,.008)
+  for i=1,8 do r(7,.52+i*.047,.488,.005,.05) end
+  l(22,0,.78,.41,.57,.016);l(8,0,.844,.41,.617,.010)
+  for i=0,5 do l(22,.067*i,.79-i*.033,.067*i,.99-i*.063,.005) end
+  for i=1,18 do
+    local x=.08+(i*.263)% .19;local y=.75+(i*.173)% .19
+    if i>10 then x=x+.65;y=y-.03 end
+    local bob=t and .006*sin(t+i) or 0
+    l(23,x,y+.051,x+bob,y,.004); e(13,x+bob,y,.022,.024);e(14,x+bob-.003,y-.006,.016,.017);e(16,x+bob,y,.006,.009)
+  end
+  person(d,.41,.88,.25,20,t,"walk"); l(22,.454,.768,.467,.884,.003)
+  if v.stage~="approach" then person(d,.54,.797,.19,19,t,"walk") end
+end
+local function winter(d,v,L,t)
+  local r,e,g,l=d.r,d.e,d.g,d.l
+  r(7,0,0,1,1);g(5,.22,.19,1,.12,1,.83,.21,.82)
+  timber_window(d,.39,.99,.015,.60)
+  for i=1,26 do
+    local x=.425+(i*.267+(t or .4)*.012)% .54
+    local y=.054+(i*.173+(t or .4)*.045)% .487
+    if abs((x-.39)%.12)>.012 and abs(y-.209)>.014 and abs(y-.405)>.014 then e(24,x,y,.004+i%3*.0013,.006) end
+  end
+  r(8,0,.785,1,.215);r(10,0,.865,1,.135)
+  g(22,.0,.56,.35,.51,.52,.78,.0,.90);g(16,0,.558,.36,.52,.52,.74,0,.84)
+  r(8,.044,.65,.28,.151);e(7,.198,.648,.145,.045);e(8,.200,.633,.121,.043)
+  e(13,.198,.624,.071,.025)
+  if L.daylight<.8 then e(14,.201,.620,.037,.020) end
+  table_top(d,.35,.712,.58)
+  e(8,.67,.811,.172,.079);e(17,.67,.786,.155,.069)
+  e(11,.67,.780,.133,.049);e(16,.67,.783,.114,.038)
+  for i=1,8 do
+    local x=.615+.037*cos(i*2)+.013*(i%4);local y=.775+.018*sin(i*1.9)
+    e(17,x,y,.014,.013)
+  end
+  if v.stage~="depart" then
+    for i=1,4 do
+      local x=.611+i*.025;local p=t or .5
+      l(24,x,.749,x+.015*sin(i+p),.675-i*.017,.002)
+      l(24,x+.015*sin(i+p),.675-i*.017,x+.01,.623-i*.016,.0018)
+    end
+  end
+  l(22,.781,.845,.964,.697,.006);l(22,.810,.863,.978,.733,.006)
+  person(d,.275,.828,.311,20,t,v.stage=="setup" and "hang" or "walk")
+end
+local draw={spring_festival=spring,qingming=qing,dragon_boat=dragon,qixi=qixi,mid_autumn=mid,double_ninth=ninth,winter_solstice=winter}
+function M.sample(view,light,t)
+  local d=painter()
+  draw[view.id](d,view,light,t)
+  local zoom=.73+.27*view.near
+  return function(x,y)
+    local u=clamp(.5+(x-.5)/zoom)
+    local v=clamp(.54+(y-.54)/zoom)
+    return d.p[floor(v*(Y-1)+.5)*X+floor(u*(X-1)+.5)] or 1
+  end
+end
+return M

@@ -96,4 +96,40 @@ effects.winter_solstice=function(t,w,h,px)
     if i%8==0 then px(x+1,y,7);px(x,y+1,7) end
   end
 end
+function M.scene_effect(season,light,festival)
+  if M.supports(festival) then return festival end
+  if season=="summer" and light.dark and not light.dawn then return "summer_fireflies" end
+  -- After local midnight it is still summer night; fade out when dawn begins.
+  if season=="summer" and light.dark and light.glow<.3 then return "summer_fireflies" end
+  if season=="autumn" then return "autumn_leaves" end
+  if season=="winter" then return "winter_snow" end
+end
+effects.summer_fireflies=function(t,w,h,px)
+  for i=1,22 do
+    local x=(i*67%139)/139
+    local drift=math.sin(t*.53+i*.9)*1.8
+    local y=.68+(i*31%41)/180+math.sin(t*.67+i)*.025
+    local flash=math.sin(t*1.35+i*1.71)
+    if flash>.45 then px(x*w+drift,y*h,flash>.88 and 13 or 14) end
+  end
+end
+effects.autumn_leaves=function(t,w,h,px)
+  for i=1,math.max(8,math.floor(w*.16)) do
+    local y=(i*31+t*(3+i%5))%(h*.84)
+    local x=(i*53+y*.56+math.sin(t*1.2+i)*2)%w
+    local c=i%3==0 and 9 or 15
+    px(x,y,c)
+    if i%3~=0 then px(x+1,y+(math.sin(t+i)>.25 and 1 or 0),i%2==0 and 14 or 15) end
+  end
+end
+effects.winter_snow=function(t,w,h,px)
+  for i=1,math.max(10,math.floor(w*.34)) do
+    local close=i%6==0
+    local y=(i*23+t*(close and 2.8 or 4+i%4))%h
+    local x=(i*47+math.sin(t*.62+i)*(close and 3 or 1.1)+y*.10)%w
+    px(x,y,close and 16 or 17)
+    if close then px(x+1,y,16); px(x,y+1,17) end
+  end
+end
 return M
+

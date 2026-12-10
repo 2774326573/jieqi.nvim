@@ -2,15 +2,16 @@
 local M = {}
 local calendar,weather = require("jieqi.calendar"),require("jieqi.weather")
 local palettes = {
-  spring = {name="春 · 柳岸初晴", bg="#142520", fg="#E1EDDB", muted="#A3BCA7", accent="#B3D4A0"},
-  summer = {name="夏 · 荷风入夜", bg="#10262D", fg="#E0EFEB", muted="#9BBDBD", accent="#87DBCE"},
-  autumn = {name="秋 · 林间金叶", bg="#2B211B", fg="#F2E7D1", muted="#C5AD8D", accent="#F2BD72"},
-  winter = {name="冬 · 梅雪归山", bg="#19232E", fg="#E7EDF4", muted="#A7B9CE", accent="#CFDFEF"},
+  spring = {name="春意安然", bg="#142520", fg="#E1EDDB", muted="#A3BCA7", accent="#B3D4A0"},
+  summer = {name="萤火纷飞", bg="#10262D", fg="#E0EFEB", muted="#9BBDBD", accent="#87DBCE"},
+  autumn = {name="落叶纷飞", bg="#2B211B", fg="#F2E7D1", muted="#C5AD8D", accent="#F2BD72"},
+  winter = {name="雪花纷纷", bg="#19232E", fg="#E7EDF4", muted="#A7B9CE", accent="#CFDFEF"},
 }
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
+local cycle=require("jieqi.festival_cycle")
 local namespace = vim.api.nvim_create_namespace("jieqi-welcome")
 local painted, boards = {}, {}
-local timer, current, epoch, queued
+local timer, current, effect, epoch, queued
 local clock_timer
 local focused = true
 
@@ -21,7 +22,7 @@ end
 
 local function stop_motion()
   if timer and not timer:is_closing() then timer:stop() end
-  current=nil
+  current,effect=nil,nil
 end
 
 local function active_board()
@@ -32,16 +33,17 @@ end
 
 local function sync_motion()
   local board=active_board()
-  if not (focused and allowed_motion() and board and board.festival
-        and require("jieqi.motion").supports(board.festival)) then
+  local next_effect=board and require("jieqi.motion").scene_effect(board.season,weather.light(board.season),board.festival)
+  if board and board.scene and board.scene.near>0 then next_effect=board.scene.id end
+  if not (focused and allowed_motion() and board and next_effect) then
     stop_motion()
     return
   end
-  if current==board then return end
+  if current==board and effect==next_effect then return end
   stop_motion()
-  current,epoch=board,vim.uv.hrtime()
+  current,effect,epoch=board,next_effect,vim.uv.hrtime()
   timer=timer or assert(vim.uv.new_timer())
-  timer:start(0,200,function()
+  timer:start(0,250,function()
     if queued then return end
     queued=true
     vim.schedule(function()
@@ -51,8 +53,7 @@ local function sync_motion()
         return
       end
       local t=(vim.uv.hrtime()-epoch)/1e9
-      local phase,progress=weather.phase()
-      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t,phase,progress)
+      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t,weather.light(current.season),current.scene)
     end)
   end)
 end
@@ -157,9 +158,18 @@ function M.sections()
       local season,style=M.season(c.date)
       boards[dashboard.buf]={ view=dashboard, season=season, festival=c.festival }
       theme_window(dashboard,style)
-      local clock=weather.clock()
+      local clock,t=weather.clock()
       boards[dashboard.buf].clock=clock
-      local head={"节 序",style.name,c.date,calendar.lunar_label(c.date),clock}
+      local zone=c.config and c.config.timezone
+      local calendar_t=zone=="china" and os.date("!%H:%M",os.time()+28800)
+        or (zone=="local" and os.date("%H:%M")) or t
+      boards[dashboard.buf].scene=cycle.view(c.date,calendar_t,c.festival)
+      local scene=boards[dashboard.buf].scene
+      local clock_text=clock
+      if vim.g.jieqi_shichen==1 then
+        clock_text=clock_text.." · "..require("jieqi.landscape").shichen(t)
+      end
+      local head={"节 序",style.name,c.date,calendar.lunar_label(c.date),clock_text}
       local wide=vim.api.nvim_win_get_width(dashboard.win)>=dashboard.opts.width*2+dashboard.opts.pane_gap+6
       if not wide then
         for _, line in ipairs(calendar.week(c.date)) do head[#head+1]=line end
@@ -170,6 +180,11 @@ function M.sections()
       if c.festival then
         local fest=require("jieqi.palette").themes[c.festival]
         head[#head+1]=fest[1]
+      end
+      if scene and scene.cue then
+        head[#head+1]=scene.cue=="midnight" and "跨年烟花 · 开门爆竹" or "除夕守岁"
+      elseif scene and not c.festival then
+        head[#head+1]=cycle.title(scene)
       end
       local names={}
       for i=1,math.min(#c.events,2) do names[#names+1]=vim.fn.strcharpart(c.events[i].name,0,16) end
@@ -214,10 +229,16 @@ function M.attach(snacks)
   if saved and type(saved.motion)=="boolean" and vim.g.jieqi_welcome_motion==nil then
     vim.g.jieqi_welcome_motion=saved.motion and 1 or 0
   end
+  if saved and saved.shichen==true and vim.g.jieqi_shichen==nil then vim.g.jieqi_shichen=1 end
   weather.commands(redraw)
   vim.api.nvim_create_user_command("JieqiSettings",function()
     require("jieqi.settings").open({
       redraw=redraw, motion=allowed_motion,
+      shichen=function() return vim.g.jieqi_shichen==1 end,
+      set_shichen=function(value)
+        vim.g.jieqi_shichen=value and 1 or 0
+        redraw()
+      end,
       set_motion=function(enabled)
         vim.g.jieqi_welcome_motion=enabled and 1 or 0
         if active_board() then snacks.dashboard.update() end
@@ -243,8 +264,7 @@ function M.attach(snacks)
     for buf,board in pairs(boards) do
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
         and vim.api.nvim_win_get_buf(board.view.win)==buf then
-        local phase,progress=weather.phase()
-        require("jieqi.canvas").draw(board.view,board.season,namespace,nil,nil,phase,progress)
+        require("jieqi.canvas").draw(board.view,board.season,namespace,board.festival,nil,weather.light(board.season),board.scene)
       end
     end
     sync_motion()
@@ -294,3 +314,4 @@ function M.attach(snacks)
   end,{force=true})
 end
 return M
+

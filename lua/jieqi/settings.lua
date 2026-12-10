@@ -7,13 +7,13 @@ function M.open(opts)
     vim.api.nvim_set_current_win(open_win)
     return
   end
-  if vim.o.columns<28 or vim.o.lines<14 then
+  if vim.o.columns<28 or vim.o.lines<16 then
     vim.notify("请放大终端窗口后再打开设置",vim.log.levels.WARN,{title="节序设置"})
     return
   end
   local buf=vim.api.nvim_create_buf(false,true)
   vim.bo[buf].bufhidden="wipe"
-  local width,height=math.min(54,vim.o.columns-6),8
+  local width,height=math.min(54,vim.o.columns-6),10
   local win=vim.api.nvim_open_win(buf,true,{
     relative="editor",style="minimal",border="rounded",title=" 节序 · 设置 ",title_pos="center",
     width=width,height=height,row=math.floor((vim.o.lines-height)/2)-1,col=math.floor((vim.o.columns-width)/2),
@@ -23,9 +23,10 @@ function M.open(opts)
     if not vim.api.nvim_buf_is_valid(buf) then return end
     local place,enabled=weather.location()
     local lines={"","  城市："..(place or "未配置").."    天气："..(enabled and "开" or "关"),
-      "  节日动画："..(opts.motion() and "开" or "关"),"",
+      "  欢迎页动画："..(opts.motion() and "开" or "关").."    十二时辰："..(opts.shichen() and "开" or "关"),"",
       "  c  选择城市       x  开关天气",
-      "  u  刷新天气       a  开关节日动画",
+      "  u  刷新天气       a  开关动画",
+      "  s  显示或隐藏十二时辰",
       "  q  关闭设置","  设置保存到本机"}
     vim.bo[buf].modifiable=true
     vim.api.nvim_buf_set_lines(buf,0,-1,false,lines)
@@ -53,11 +54,23 @@ function M.open(opts)
   map("a",function()
     if vim.env.NVIM_JIEQI_MOTION=="0" then problem("启动环境已强制禁用动画");return end
     local value=not opts.motion()
-    local ok,err=state.write("welcome",{motion=value})
+    local saved=state.read("welcome") or {}
+    saved.motion=value
+    local ok,err=state.write("welcome",saved)
     if not ok then problem(err);return end
     opts.set_motion(value)
+    redraw()
+  end)
+  map("s",function()
+    local value=not opts.shichen()
+    local saved=state.read("welcome") or {}
+    saved.shichen=value
+    local ok,err=state.write("welcome",saved)
+    if not ok then problem(err);return end
+    opts.set_shichen(value)
     redraw()
   end)
   redraw()
 end
 return M
+
