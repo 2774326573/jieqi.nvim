@@ -120,7 +120,6 @@ local function menu_sections(dashboard)
   local presets=vim.deepcopy(dashboard.opts.preset.keys)
   local tools={
     {desc="节序清单",key="t",action=":JieqiList"},
-    {desc="打开月历",key="C",action=":JieqiCalendar"},
     {desc="天气与动画设置",key="w",action=":JieqiSettings"},
     {desc="打开四季插画",key="i",action=":JieqiArt",padding=1},
   }
@@ -251,12 +250,20 @@ function M.attach(snacks)
     local date=require("jieqi").context().date
     local lines={date,calendar.lunar_label(date),""}
     vim.list_extend(lines,calendar.month(date))
-    vim.cmd.tabnew()
-    local buf=vim.api.nvim_get_current_buf()
-    vim.bo[buf].buftype="nofile";vim.bo[buf].bufhidden="wipe";vim.bo[buf].swapfile=false
+    local width=20
+    for _,line in ipairs(lines) do width=math.max(width,vim.fn.strdisplaywidth(line)) end
+    width=math.min(width+2,math.max(20,vim.o.columns-6))
+    local height=math.min(#lines,math.max(6,vim.o.lines-6))
+    local buf=vim.api.nvim_create_buf(false,true)
+    vim.bo[buf].bufhidden="wipe"
     vim.api.nvim_buf_set_lines(buf,0,-1,false,lines)
     vim.bo[buf].modifiable=false;vim.bo[buf].modified=false
-    vim.keymap.set("n","q","<cmd>tabclose<cr>",{buffer=buf,silent=true})
+    vim.api.nvim_open_win(buf,true,{relative="editor",style="minimal",border="rounded",
+      width=width,height=height,
+      row=math.max(0,math.floor((vim.o.lines-height)/2)-1),
+      col=math.max(0,math.floor((vim.o.columns-width)/2))})
+    vim.keymap.set("n","q",function() vim.api.nvim_win_close(0,true) end,{buffer=buf,silent=true})
+    vim.keymap.set("n","<Esc>",function() vim.api.nvim_win_close(0,true) end,{buffer=buf,silent=true})
   end,{force=true})
   vim.api.nvim_create_autocmd("BufWipeout",{group=group,callback=function(event)
     boards[event.buf]=nil

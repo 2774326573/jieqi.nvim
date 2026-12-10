@@ -76,10 +76,12 @@ local function key(k)
   vim.api.nvim_feedkeys(name,"x",false)
 end
 key("l")
-eq(#vim.api.nvim_list_tabpages(),2)
+local listwin=vim.api.nvim_get_current_win()
+eq(vim.api.nvim_win_get_config(listwin).relative,"editor")
+eq(#vim.api.nvim_list_tabpages(),1)
 check(contents():find("重要事项",1,true),"important section")
 vim.cmd("JieqiList")
-eq(#vim.api.nvim_list_tabpages(),2)
+eq(vim.api.nvim_get_current_win(),listwin)
 local function go(text)
   for i,l in ipairs(vim.api.nvim_buf_get_lines(0,0,-1,false)) do
     if l:find(text,1,true) then vim.api.nvim_win_set_cursor(0,{i,0}); return end
@@ -95,6 +97,8 @@ vim.ui.input=function(_,cb) cb("新建待办") end
 key("a")
 check(contents():find("新建待办",1,true),"mapping wrote and refreshed")
 eq(tasks.summary().count,2)
+key("q")
+check(not vim.api.nvim_win_is_valid(listwin),"list float should close")
 local before=vim.api.nvim_get_current_win()
 vim.cmd("JieqiInfo")
 local floats={}

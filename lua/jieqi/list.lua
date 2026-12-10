@@ -78,30 +78,54 @@ local function render(state)
   vim.api.nvim_buf_clear_namespace(buf,ns,0,-1)
   for index,hl in pairs(colors) do vim.api.nvim_buf_set_extmark(buf,ns,index-1,0,{line_hl_group=hl}) end
 end
+local function float_size(state)
+  local lines=vim.api.nvim_buf_get_lines(state.buf,0,-1,false)
+  local width=40
+  for _,l in ipairs(lines) do width=math.max(width,vim.fn.strdisplaywidth(l)) end
+  width=math.min(width+2,math.max(24,vim.o.columns-8))
+  local height=math.min(math.max(#lines,6),math.max(6,vim.o.lines-8))
+  return {relative="editor",style="minimal",border="rounded",width=width,height=height,
+    row=math.max(0,math.floor((vim.o.lines-height)/2)-1),
+    col=math.max(0,math.floor((vim.o.columns-width)/2))}
+end
+local function fit(state)
+  if state.win and vim.api.nvim_win_is_valid(state.win) then
+    local ok,cfg=pcall(float_size,state)
+    if ok then pcall(vim.api.nvim_win_set_config,state.win,cfg) end
+  end
+end
 function M.redraw()
   for _,state in pairs(ui) do
-    if vim.api.nvim_buf_is_valid(state.buf) and vim.api.nvim_buf_is_loaded(state.buf) then render(state) end
+    if vim.api.nvim_buf_is_valid(state.buf) and vim.api.nvim_buf_is_loaded(state.buf) then
+      render(state);fit(state)
+    end
   end
 end
 function M.open(kind)
   kind=kind or "list"
   if ui[kind] and vim.api.nvim_buf_is_valid(ui[kind].buf) then
     local wins=vim.fn.win_findbuf(ui[kind].buf)
-    if wins[1] then vim.api.nvim_set_current_win(wins[1]);render(ui[kind]);return end
+    if wins[1] then
+      vim.api.nvim_set_current_win(wins[1]);render(ui[kind]);fit(ui[kind]);return
+    end
   end
-  if kind=="list" then vim.cmd("tabnew") end
-  local win=vim.api.nvim_get_current_win()
   local buf=vim.api.nvim_create_buf(false,true)
   local state={buf=buf,kind=kind}
   ui[kind]=state
   vim.api.nvim_buf_set_name(buf,kind=="welcome" and "节序·欢迎" or "节序·清单")
-  vim.api.nvim_win_set_buf(win,buf)
   vim.bo[buf].bufhidden="wipe"
   vim.bo[buf].filetype="jieqi"
+  if kind=="list" then
+    render(state)
+    local ok,win=pcall(vim.api.nvim_open_win,buf,true,float_size(state))
+    if ok then state.win=win else vim.api.nvim_win_set_buf(vim.api.nvim_get_current_win(),buf) end
+  else
+    vim.api.nvim_win_set_buf(vim.api.nvim_get_current_win(),buf)
+  end
   local function map(key,desc,fn) vim.keymap.set("n",key,fn,{buffer=buf,silent=true,desc="节序："..desc}) end
   map("q","关闭当前节序页",function()
-    if #vim.api.nvim_list_tabpages()>1 and kind=="list" then vim.cmd("tabclose")
-    else vim.cmd("enew") end
+    if state.win and vim.api.nvim_win_is_valid(state.win) then vim.api.nvim_win_close(state.win,true)
+    elseif vim.api.nvim_get_current_buf()==buf then vim.cmd("enew") end
   end)
   map("r","刷新节序页",function() require("jieqi").refresh(true) end)
   if kind=="welcome" then
@@ -137,5 +161,6 @@ function M.open(kind)
   end
   for hl,link in pairs({JieqiArt="Title",JieqiHeading="Title",JieqiMuted="Comment"}) do vim.api.nvim_set_hl(0,hl,{link=link,default=true}) end
   render(state)
+  fit(state)
 end
 return M

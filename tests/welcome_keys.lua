@@ -14,12 +14,12 @@ assert(items[1].key=="f" and items[1].action==run and items[1].enabled)
 assert(preset[1].text==nil)
 assert(items[2].text[1][1]=="R" and items[2].text[4][1]=="文件")
 assert(items[3].text[1][1]=="custom" and items[4].text==nil)
-for i,key in ipairs({"t","C","w","i"}) do
+for i,key in ipairs({"t","w","i"}) do
   local item=tools[i]
   assert(item.text[1][1]==key and item.key==key and item.action)
 end
 local width
-for _,item in ipairs({items[1],items[2],tools[1],tools[2],tools[3],tools[4]}) do
+for _,item in ipairs({items[1],items[2],tools[1],tools[2],tools[3]}) do
   local cells=0
   for _,chunk in ipairs(item.text) do cells=cells+vim.api.nvim_strwidth(chunk[1]) end
   width=width or cells
