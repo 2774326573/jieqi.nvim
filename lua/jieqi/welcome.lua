@@ -93,6 +93,26 @@ local function theme_window(dashboard, style)
   vim.api.nvim_win_set_hl_ns(win,namespace)
 end
 
+-- Snacks normally draws item.key in the right column. Supply a text
+-- block for display while keeping item.key and item.action for navigation.
+local function show_key_first(item)
+  if type(item)~="table" or type(item.key)~="string" or item.key=="" or item.text
+      or (type(item.desc)~="string" and type(item.desc)~="table") then
+    return item
+  end
+  local label=vim.fn.keytrans(item.key)
+  local gap=(" "):rep(math.max(2,4-vim.fn.strdisplaywidth(label)))
+  item.text={{label,hl="key"},{gap}}
+  if type(item.desc)=="string" then
+    item.text[#item.text+1]={item.desc,hl="desc"}
+  elseif type(item.desc[1])=="string" then
+    item.text[#item.text+1]=item.desc
+  else
+    vim.list_extend(item.text,item.desc)
+  end
+  return item
+end
+
 function M.sections()
   return {
     function(dashboard)
@@ -124,11 +144,18 @@ function M.sections()
       end
       return {header=table.concat(head,"\n"),padding=2}
     end,
-    {section="keys",gap=1,padding=1},
-    {desc="节序清单",key="t",action=":JieqiList"},
-    {desc="打开月历",key="C",action=":JieqiCalendar"},
-    {desc="天气与动画设置",key="w",action=":JieqiSettings"},
-    {desc="打开四季插画",key="i",action=":JieqiArt",padding=1},
+    {
+      function(dashboard)
+        local items=vim.deepcopy(dashboard.opts.preset.keys)
+        for _,item in ipairs(items) do show_key_first(item) end
+        return items
+      end,
+      gap=1,padding=1,
+    },
+    show_key_first({desc="节序清单",key="t",action=":JieqiList"}),
+    show_key_first({desc="打开月历",key="C",action=":JieqiCalendar"}),
+    show_key_first({desc="天气与动画设置",key="w",action=":JieqiSettings"}),
+    show_key_first({desc="打开四季插画",key="i",action=":JieqiArt",padding=1}),
     {section="startup",enabled=function() return pcall(require,"lazy.stats") end},
   }
 end
