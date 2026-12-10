@@ -1,3 +1,5 @@
+vim.env.XDG_STATE_HOME=vim.fn.tempname().."-state"
+vim.fn.mkdir(vim.env.XDG_STATE_HOME,"p")
 local count=0
 local function check(ok,label)
   assert(ok,label)

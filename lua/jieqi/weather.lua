@@ -118,8 +118,9 @@ end
 function M.clock(now)
   now=now or os.time()
   local _,city=daylight(now)
-  local time=city and os.date("!%H:%M",city) or os.date("%H:%M",now)
-  return (city and "城市时间 " or "本机时间 ")..time,time
+  local minute=city and os.date("!%H:%M",city) or os.date("%H:%M",now)
+  local precise=city and os.date("!%H:%M:%S",city) or os.date("%H:%M:%S",now)
+  return (city and "城市时间 " or "本机时间 ")..precise,minute
 end
 function M.light(season,now)
   now=now or os.time()
@@ -162,21 +163,44 @@ function M.lines(now)
   return lines
 end
 local function notify(msg,level) vim.notify(msg,level or vim.log.levels.INFO,{title="节序天气"}) end
+local function search(name,cb)
+  local enc=name:gsub("[^A-Za-z0-9_.~-]",function(c) return ("%%%02X"):format(c:byte()) end)
+  request("https://geocoding-api.open-meteo.com/v1/search?language=zh&count=8&name="..enc,function(data,err)
+    if not data then cb(nil,err);return end
+    local choices={}
+    for _,place in ipairs(type(data.results)=="table" and data.results or {}) do
+      if validate(place) then choices[#choices+1]=place end
+    end
+    cb(choices)
+  end)
+end
+-- Big cities first; GeoNames also returns same-name villages.
+local city_rank={PPLC=1,PPLA=2,PPLA2=3,PPLA3=4,PPLA4=5,PPL=6}
+local function city_label(loc)
+  local parts,seen={clean(loc.name)},{[clean(loc.name)]=true}
+  for _,field in ipairs({"admin1","admin2","country"}) do
+    local value=clean(loc[field])
+    if value~="" and not seen[value] then parts[#parts+1]=value;seen[value]=true end
+  end
+  return table.concat(parts," · ")
+end
+local function city_sort(choices)
+  table.sort(choices,function(a,b)
+    local ra,rb=city_rank[a.feature_code] or 9,city_rank[b.feature_code] or 9
+    if ra~=rb then return ra<rb end
+    return (tonumber(a.population) or 0)>(tonumber(b.population) or 0)
+  end)
+end
+local function needs_suffix(name)
+  return name:find("[市州区县盟旗]$")==nil
+end
 function M.choose(city,redraw)
     if offline() then notify("当前为离线模式，未搜索城市",vim.log.levels.WARN);return end
     local dial=clean(city)
     if #dial<2 then return end
-    local enc=dial:gsub("[^A-Za-z0-9_.~-]",function(c) return ("%%%02X"):format(c:byte()) end)
-    request("https://geocoding-api.open-meteo.com/v1/search?language=zh&count=8&name="..enc,function(data,err)
-      if not data then notify(err,vim.log.levels.WARN);return end
-      local choices={}
-      for _,place in ipairs(type(data.results)=="table" and data.results or {}) do
-        if validate(place) then choices[#choices+1]=place end
-      end
-      if #choices==0 then notify("没有找到城市，可试中文拼音或英文地名。");return end
-      vim.ui.select(choices,{prompt="选择天气城市", format_item=function(loc)
-        return clean(loc.name).." · "..clean(loc.admin1).." · "..clean(loc.country)
-      end},function(choice)
+    local function select_city(choices)
+      city_sort(choices)
+      vim.ui.select(choices,{prompt="选择天气城市", format_item=city_label},function(choice)
         if not choice then return end
         local prior=get_config()
         local config={name=clean(choice.name),latitude=choice.latitude,longitude=choice.longitude,
@@ -187,6 +211,22 @@ function M.choose(city,redraw)
         M.refresh(redraw,true)
         if redraw then redraw() end
       end)
+    end
+    local function pick(choices,used)
+      if #choices>0 then select_city(choices);return end
+      -- Some places (e.g. 厦门) only match with the 市 suffix in GeoNames.
+      if used==dial and needs_suffix(dial) then
+        search(dial.."市",function(retried,err)
+          if not retried then notify(err or "无法查询城市",vim.log.levels.WARN);return end
+          pick(retried,dial.."市")
+        end)
+        return
+      end
+      notify("没有找到城市，可试中文拼音或英文地名。")
+    end
+    search(dial,function(choices,err)
+      if not choices then notify(err or "无法查询城市",vim.log.levels.WARN);return end
+      pick(choices,dial)
     end)
 end
 function M.commands(redraw)

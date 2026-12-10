@@ -221,6 +221,7 @@ function M.attach(snacks)
       clock_timer:start(1000,1000,vim.schedule_wrap(function()
         local active=active_board()
         if not focused or not active then stop_clock(); return end
+        weather.refresh(redraw) -- retry after a failed fetch once S.next_at passes
         if active.clock~=weather.clock() then redraw() end
       end))
     end

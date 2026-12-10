@@ -1,3 +1,5 @@
+vim.env.XDG_STATE_HOME=vim.fn.tempname().."-state"
+vim.fn.mkdir(vim.env.XDG_STATE_HOME,"p")
 local w,state=require("jieqi.weather"),require("jieqi.state")
 local real_time=os.time
 local now=1796893200 -- 2026-12-10 09:00 UTC
@@ -34,14 +36,14 @@ w.refresh()
 assert(vim.wait(500,function() return w.sun()~=nil end))
 local rise,set,clock=w.sun()
 assert(rise=="06:45" and set=="16:29" and clock=="18:00")
-assert(w.clock()=="城市时间 18:00" and w.phase()=="night")
+assert(w.clock()=="城市时间 18:00:00" and w.phase()=="night")
 assert(w.lines()[3]=="日出 06:45  ·  日落 16:29")
 assert(w.phase(epoch(10,3,0))=="day")
 assert(w.phase(epoch(9,21,45))=="dawn")
 assert(w.phase(epoch(10,7,29))=="dusk")
-assert(w.clock(epoch(10,9,1))=="城市时间 18:01")
+assert(w.clock(epoch(10,9,1))=="城市时间 18:01:00")
 now=epoch(10,14,59); w.refresh(nil,true)
-assert(vim.wait(500,function() return w.clock()=="城市时间 23:59" and count==2 end))
+assert(vim.wait(500,function() return w.clock()=="城市时间 23:59:00" and count==2 end))
 vim.wait(50,function() return false end)
 now=epoch(10,15,0);day="2026-12-11"
 assert(not w.sun(),"do not show previous day's solar times")

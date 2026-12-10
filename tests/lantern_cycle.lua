@@ -1,3 +1,5 @@
+vim.env.XDG_STATE_HOME=vim.fn.tempname().."-state"
+vim.fn.mkdir(vim.env.XDG_STATE_HOME,"p")
 local cycle,street,l=require("jieqi.festival_cycle"),require("jieqi.lantern_street"),require("jieqi.landscape")
 assert(not cycle.view("2026-02-28","23:59"))
 local a=assert(cycle.view("2026-03-01","20:00"))

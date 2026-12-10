@@ -1,3 +1,5 @@
+vim.env.XDG_STATE_HOME=vim.fn.tempname().."-state"
+vim.fn.mkdir(vim.env.XDG_STATE_HOME,"p")
 local w,cal,state=require("jieqi.weather"),require("jieqi.calendar"),require("jieqi.state")
 assert(cal.lunar_label("2027-02-06")=="农历 · 正月初一")
 assert(cal.lunar_label("2025-07-25")=="农历 · 闰六月初一")
