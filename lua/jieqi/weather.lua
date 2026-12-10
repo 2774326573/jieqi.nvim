@@ -43,6 +43,16 @@ local descriptions={[0]="晴",[1]="大致晴朗",[2]="多云",[3]="阴",[45]="�
 local function rounded(val)
   if type(val)=="number" and val==val and math.abs(val)<1000 then return ("%.0f"):format(val) end
 end
+local function offset_seconds(n)
+  if type(n)=="number" and n==math.floor(n) and math.abs(n)<=14*3600 then return n end
+end
+local function solar_time(values,day)
+  local iso=type(values)=="table" and values[1]
+  if not day or type(iso)~="string" then return nil end
+  local date,h,m=iso:match("^(%d%d%d%d%-%d%d%-%d%d)T(%d%d):(%d%d)$")
+  if date~=day or tonumber(h)>23 or tonumber(m)>59 then return nil end
+  return h..":"..m
+end
 function M.parse(obj)
   if type(obj)~="table" or type(obj.current)~="table" then return nil end
   local c=obj.current
@@ -51,7 +61,11 @@ function M.parse(obj)
   local d=type(obj.daily)=="table" and obj.daily or {}
   local function first(v) return type(v)=="table" and rounded(v[1]) or nil end
   local at=type(c.time)=="string" and c.time:match("T(%d%d:%d%d)$") or nil
+  local day=type(d.time)=="table" and type(d.time[1])=="string"
+    and d.time[1]:match("^%d%d%d%d%-%d%d%-%d%d$") or nil
   return {condition=descriptions[c.weather_code] or "天气未知", temp=t,
+    day=day, rise=solar_time(d.sunrise,day), set=solar_time(d.sunset,day),
+    offset=offset_seconds(obj.utc_offset_seconds),
     feels=rounded(c.apparent_temperature),humidity=rounded(c.relative_humidity_2m),
     low=first(d.temperature_2m_min), high=first(d.temperature_2m_max), at=at}
 end
@@ -78,17 +92,49 @@ function M.refresh(redraw, force)
   S.next_at=os.time()+1800
   local url=("https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"):format(config.latitude,config.longitude)
     .."&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code"
-    .."&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1"
+    .."&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1"
   request(url,function(result,err)
     if S.config~=config then return end
     S.busy=false
     local parsed=M.parse(result)
-    if parsed then S.weather=parsed;S.error=nil
+    if parsed then
+      S.weather=parsed; S.error=nil
+      local now=os.time()
+      if parsed.offset then
+        local until_midnight=86400-(now+parsed.offset)%86400
+        S.next_at=now+math.min(1800,until_midnight)
+      end
     else S.error=err or "未返回温度"; S.next_at=os.time()+300 end
     if redraw then vim.schedule(redraw) end
   end)
 end
-function M.lines()
+local function daylight(now)
+  local cfg=get_config()
+  local d=cfg and cfg.enabled~=false and not offline() and S.weather or nil
+  if not d or not d.offset then return nil end
+  local city=now+d.offset
+  return d,city,d.day==os.date("!%Y-%m-%d",city)
+end
+function M.clock(now)
+  now=now or os.time()
+  local _,city=daylight(now)
+  return city and ("城市时间 "..os.date("!%H:%M",city)) or ("本机时间 "..os.date("%H:%M",now))
+end
+function M.sun(now)
+  local d,city,today=daylight(now or os.time())
+  if not today then return nil end
+  return d.rise,d.set,os.date("!%H:%M",city)
+end
+function M.phase(now)
+  local rise,set,local_time=M.sun(now)
+  if not rise or not set or rise>=set then return nil end
+  local function at(t) return tonumber(t:sub(1,2))*60+tonumber(t:sub(4,5)) end
+  local t,a,b=at(local_time),at(rise),at(set)
+  if math.abs(t-a)<=25 then return "dawn",math.max(0,math.min(1,(t-a+25)/50)) end
+  if math.abs(t-b)<=25 then return "dusk",math.max(0,math.min(1,(t-b+25)/50)) end
+  return t>a and t<b and "day" or "night"
+end
+function M.lines(now)
   local config=get_config()
   if not config then return {"天气未设置 · :JieqiWeatherCity 城市名"} end
   local place=clean(config.name)
@@ -103,7 +149,10 @@ function M.lines()
   if d.humidity then more[#more+1]="湿度 "..d.humidity.."%" end
   if d.at then more[#more+1]=d.at end
   more[#more+1]=S.error and "上次数据" or "Open-Meteo"
-  return {first,table.concat(more,"  ·  ")}
+  local lines={first,table.concat(more,"  ·  ")}
+  local rise,set=M.sun(now)
+  if rise or set then lines[#lines+1]="日出 "..(rise or "—").."  ·  日落 "..(set or "—") end
+  return lines
 end
 local function notify(msg,level) vim.notify(msg,level or vim.log.levels.INFO,{title="节序天气"}) end
 function M.choose(city,redraw)
@@ -122,7 +171,9 @@ function M.choose(city,redraw)
         return clean(loc.name).." · "..clean(loc.admin1).." · "..clean(loc.country)
       end},function(choice)
         if not choice then return end
-        local config={name=clean(choice.name),latitude=choice.latitude,longitude=choice.longitude}
+        local prior=get_config()
+        local config={name=clean(choice.name),latitude=choice.latitude,longitude=choice.longitude,
+          enabled=not prior or prior.enabled~=false}
         local good,err2=state.write("weather",config)
         if not good then notify(tostring(err2 or "无法保存城市"),vim.log.levels.WARN);return end
         S={config=config,config_loaded=true}

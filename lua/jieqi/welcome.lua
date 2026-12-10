@@ -11,6 +11,7 @@ local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
 local namespace = vim.api.nvim_create_namespace("jieqi-welcome")
 local painted, boards = {}, {}
 local timer, current, epoch, queued
+local clock_timer
 local focused = true
 
 local function allowed_motion()
@@ -50,7 +51,8 @@ local function sync_motion()
         return
       end
       local t=(vim.uv.hrtime()-epoch)/1e9
-      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t)
+      local phase,progress=weather.phase()
+      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t,phase,progress)
     end)
   end)
 end
@@ -155,7 +157,9 @@ function M.sections()
       local season,style=M.season(c.date)
       boards[dashboard.buf]={ view=dashboard, season=season, festival=c.festival }
       theme_window(dashboard,style)
-      local head={"节 序",style.name,c.date,calendar.lunar_label(c.date)}
+      local clock=weather.clock()
+      boards[dashboard.buf].clock=clock
+      local head={"节 序",style.name,c.date,calendar.lunar_label(c.date),clock}
       local wide=vim.api.nvim_win_get_width(dashboard.win)>=dashboard.opts.width*2+dashboard.opts.pane_gap+6
       if not wide then
         for _, line in ipairs(calendar.week(c.date)) do head[#head+1]=line end
@@ -190,6 +194,22 @@ function M.attach(snacks)
   local function redraw()
     if active_board() then snacks.dashboard.update() end
   end
+  local function stop_clock()
+    if clock_timer and not clock_timer:is_closing() then clock_timer:stop() end
+  end
+  local function sync_clock()
+    local board=active_board()
+    if not focused or not board then stop_clock(); return end
+    if board.clock~=weather.clock() then redraw() end
+    clock_timer=clock_timer or assert(vim.uv.new_timer())
+    if not clock_timer:is_active() then
+      clock_timer:start(1000,1000,vim.schedule_wrap(function()
+        local active=active_board()
+        if not focused or not active then stop_clock(); return end
+        if active.clock~=weather.clock() then redraw() end
+      end))
+    end
+  end
   local saved=require("jieqi.state").read("welcome")
   if saved and type(saved.motion)=="boolean" and vim.g.jieqi_welcome_motion==nil then
     vim.g.jieqi_welcome_motion=saved.motion and 1 or 0
@@ -223,29 +243,35 @@ function M.attach(snacks)
     for buf,board in pairs(boards) do
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
         and vim.api.nvim_win_get_buf(board.view.win)==buf then
-        require("jieqi.canvas").draw(board.view,board.season,namespace)
+        local phase,progress=weather.phase()
+        require("jieqi.canvas").draw(board.view,board.season,namespace,nil,nil,phase,progress)
       end
     end
     sync_motion()
+    sync_clock()
     if active_board() then weather.refresh(redraw) end
   end})
   vim.api.nvim_create_autocmd("CursorHold",{group=group,callback=function()
     if active_board() then weather.refresh(redraw) end
   end})
   vim.api.nvim_create_autocmd({"WinEnter","BufEnter"},{group=group,callback=function()
-    vim.schedule(sync_motion)
+    vim.schedule(function() sync_motion(); sync_clock() end)
   end})
   vim.api.nvim_create_autocmd({"WinLeave","BufLeave","FocusLost"},{group=group,callback=function(event)
     if event.event=="FocusLost" then focused=false end
     stop_motion()
+    stop_clock()
   end})
   vim.api.nvim_create_autocmd("FocusGained",{group=group,callback=function()
-    focused=true; vim.schedule(sync_motion)
+    focused=true; vim.schedule(function() sync_motion(); sync_clock() end)
   end})
   vim.api.nvim_create_autocmd("VimLeavePre",{group=group,callback=function()
     stop_motion()
     if timer and not timer:is_closing() then timer:close() end
     timer=nil
+    stop_clock()
+    if clock_timer and not clock_timer:is_closing() then clock_timer:close() end
+    clock_timer=nil
   end})
   vim.api.nvim_create_user_command("JieqiMotion",function()
     vim.g.jieqi_welcome_motion=allowed_motion() and 0 or 1

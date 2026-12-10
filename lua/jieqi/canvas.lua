@@ -18,7 +18,7 @@ local function ellipse(x,y,cx,cy,rx,ry)
   return ((x-cx)/rx)^2+((y-cy)/ry)^2 <= 1
 end
 
-local function paint(season, gx, gy, width, pixels, no_moon)
+local function paint(season, gx, gy, width, pixels, no_moon, phase, progress)
   local x,y=gx/width,gy/pixels
   local ridge = .49 + .075*math.sin(10*x+1) + .045*math.sin(21*x) + .022*math.cos(37*x)
   local near = .64 + .09*math.sin(10*x-1) + .035*math.cos(24*x+.3)
@@ -28,7 +28,16 @@ local function paint(season, gx, gy, width, pixels, no_moon)
   if y>near then col=4 end
   if y>.82+.025*math.sin(20*x) then col=2 end
   if y>.84 and h%29==0 then col=5 end
-  if not no_moon and ellipse(x,y,.83,.19,.045,.105) then col=7 end
+  if phase=="day" and ellipse(x,y,.69,.14,.033,.073) then
+    col=9
+  elseif phase=="dawn" or phase=="dusk" then
+    local a=progress or .5
+    local cx=phase=="dawn" and .72 or .84
+    local cy=phase=="dawn" and (.53-.27*a) or (.26+.27*a)
+    if y<=ridge and ellipse(x,y,cx,cy,.045,.105) then col=9 end
+  elseif not no_moon and ellipse(x,y,.83,.19,.045,.105) then
+    col=7
+  end
 
   if season=="summer" then
     if ellipse(x,y,.12,.91,.09,.045) or ellipse(x,y,.88,.93,.09,.037) then col=5 end
@@ -63,7 +72,16 @@ function M.ranges(width, line)
   return ranges
 end
 
-function M.draw(dashboard, season, namespace, festival, time)
+local function blend(rgb, target, amount)
+  local a,b=tonumber(rgb:sub(2),16),tonumber(target:sub(2),16)
+  local function component(shift)
+    local x,y=math.floor(a/shift)%256,math.floor(b/shift)%256
+    return math.floor(x+(y-x)*amount+.5)
+  end
+  return ("#%02X%02X%02X"):format(component(65536),component(256),component(1))
+end
+
+function M.draw(dashboard, season, namespace, festival, time, phase, progress)
   local buf,win=dashboard.buf,dashboard.win
   local width,height=vim.api.nvim_win_get_width(win),vim.api.nvim_win_get_height(win)
   vim.api.nvim_buf_clear_namespace(buf,marks,0,-1)
@@ -71,6 +89,11 @@ function M.draw(dashboard, season, namespace, festival, time)
   local moving = time and require("jieqi.motion").frame(festival,time,width,2*height) or {}
   local pal=vim.list_extend(vim.deepcopy(assert(scenes[season])),{"#B34A4D","#F6CC8C"})
   local no_moon=time~=nil and festival=="mid_autumn"
+  if phase=="dawn" or phase=="dusk" then
+    pal[1],pal[2]=blend(pal[1],"#804C62",.54),blend(pal[2],"#C17C62",.60)
+  elseif phase=="day" then
+    pal[1],pal[2]=blend(pal[1],"#709FB3",.64),blend(pal[2],"#A3B8AC",.56)
+  end
   local glyph=vim.fn.strdisplaywidth("▀")==1 and "▀" or " "
   if not time then
     for up,u in ipairs(pal) do
@@ -95,8 +118,8 @@ function M.draw(dashboard, season, namespace, festival, time)
     for _,span in ipairs(ranges) do
       local chunks={}
       for x=span[1],span[2]-1 do
-        local down=moving[(2*row+1)*width+x] or paint(season,x,2*row+1,width,2*height,no_moon)
-        local up=moving[2*row*width+x] or paint(season,x,2*row,width,2*height,no_moon)
+        local down=moving[(2*row+1)*width+x] or paint(season,x,2*row+1,width,2*height,no_moon,phase,progress)
+        local up=moving[2*row*width+x] or paint(season,x,2*row,width,2*height,no_moon,phase,progress)
         local name="JieqiCanvas"..up..down
         local char=up==down and " " or glyph
         local prev=chunks[#chunks]
