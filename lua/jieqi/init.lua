@@ -31,10 +31,12 @@ function M.refresh(force)
   if not s then return end
   local date = current_date()
   if not force and s.last_date == date then return end
+  local changed = s.last_date and s.last_date ~= date
   s.last_date = date
   if s.auto then set_theme(M.plan(date,s.opts)) end
   if package.loaded["jieqi.list"] then require("jieqi.list").redraw() end
   if s.opts.reminders then require("jieqi.popup").maybe(M.context()) end
+  if changed then vim.api.nvim_exec_autocmds("User",{pattern="JieqiDateChanged",modeline=false}) end
 end
 function M.context()
   local date = current_date()
@@ -64,6 +66,7 @@ local function validate(opts)
   assert(opts.timezone=="china" or opts.timezone=="local","timezone 只能是 china 或 local")
   assert(type(opts.default_theme)=="string" and opts.default_theme~="","需要一个有效 default_theme")
   assert(type(opts.auto)=="boolean","auto 必须是布尔值")
+  assert(type(opts.editor_themes)=="boolean","editor_themes 必须是布尔值")
   assert(type(opts.welcome)=="boolean","welcome 必须是布尔值")
   assert(type(opts.reminders)=="boolean" and type(opts.show_important_titles)=="boolean","浮窗开关必须是布尔值")
   assert(type(opts.reminder_ms)=="number" and opts.reminder_ms%1==0 and opts.reminder_ms>=500
@@ -94,10 +97,10 @@ end
 function M.setup(opts)
   assert(vim.fn.has("nvim-0.10")==1,"节序需要 Neovim 0.10 或更新")
   opts = vim.tbl_extend("force",{ auto=true, reminders=true, reminder_ms=6500, show_important_titles=true, timezone="china", default_theme="jieqi-night",
-    events={},upcoming_days=14,welcome=true },opts or {})
+    editor_themes=true,events={},upcoming_days=14,welcome=true },opts or {})
   validate(opts)
   if s and s.timer then s.timer:stop(); s.timer:close() end
-  s={ opts=opts, auto=opts.auto, date_provider=opts.date_provider }
+  s={ opts=opts, auto=opts.editor_themes and opts.auto, date_provider=opts.date_provider }
   require("jieqi.popup").reset()
   local ag=vim.api.nvim_create_augroup("JieqiTheme",{clear=true})
   vim.api.nvim_create_autocmd("ColorScheme",{group=ag,callback=function()
@@ -114,7 +117,11 @@ function M.setup(opts)
   vim.api.nvim_create_autocmd("VimLeavePre",{group=ag,once=true,callback=function()
     if s.timer then s.timer:stop();s.timer:close();s.timer=nil end
   end})
-  vim.api.nvim_create_user_command("JieqiTheme",theme_command,{nargs="?",complete=complete,force=true})
+  if opts.editor_themes then
+    vim.api.nvim_create_user_command("JieqiTheme",theme_command,{nargs="?",complete=complete,force=true})
+  else
+    pcall(vim.api.nvim_del_user_command,"JieqiTheme")
+  end
   vim.api.nvim_create_user_command("JieqiDate",function(a)
     if not dates.parse(a.args) then notify("请输入有效 YYYY-MM-DD",vim.log.levels.WARN);return end
     local target=M.plan(a.args,s.opts)

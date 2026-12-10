@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520">
+<title>Jieqi seasonal landscape: spring</title>
+<rect width="1200" height="520" fill="#eef0d7"/>
+<circle cx="908" cy="153" r="75" fill="#fbf1db"/>
+<path d="M0 315 C118 292 188 237 275 261 S389 305 467 261 Q581 155 663 212 T831 222 Q919 187 997 230 T1200 248 V520 H0Z" fill="#819e81" opacity=".56"/>
+<path d="M0 370Q152 344 267 319T461 325Q576 280 693 314T877 303Q1028 258 1200 337V520H0Z" fill="#d6e7d5"/>
+<path d="M0 446Q209 413 333 456T629 453Q814 405 971 448T1200 426V520H0Z" fill="#3c7558" opacity=".75"/>
+<g stroke="#fbf1db" fill="none" stroke-width="2.25" stroke-linecap="round" opacity=".65"><path d="M715 352q76-10 149 0 M849 377q62-7 127-1 M396 392q104-9 202 0 M1006 404q44-4 91 0"/></g>
+
+<path d="M0 35 Q112 48 210 131 Q268 167 330 245 M130 77 Q133 153 180 205 M203 128 Q246 169 290 168" stroke="#3d5749" fill="none" stroke-width="7" stroke-linecap="round"/>
+<g fill="#df9699"><circle cx="136" cy="102" r="13"/><circle cx="179" cy="187" r="14"/><circle cx="247" cy="160" r="11"/><circle cx="277" cy="163" r="9"/><circle cx="305" cy="213" r="13"/></g>
+<g fill="#f3d9c8"><circle cx="133" cy="98" r="4"/><circle cx="182" cy="183" r="4"/><circle cx="248" cy="156" r="4"/></g>
+<rect x="1127" y="444" width="41" height="41" rx="4" fill="#e1a8a7" fill-opacity=".9"/>
+<path d="M1135 456h25m-25 8h25m-25 8h25m-13-20v25" stroke="#fbf1db" stroke-width="2" fill="none"/>
+</svg>

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 520" width="1200" height="520">
+<title>Jieqi seasonal landscape: summer</title>
+<rect width="1200" height="520" fill="#e3e9e2"/>
+<circle cx="908" cy="153" r="75" fill="#fff3d3"/>
+<path d="M0 315 C118 292 188 237 275 261 S389 305 467 261 Q581 155 663 212 T831 222 Q919 187 997 230 T1200 248 V520 H0Z" fill="#478985" opacity=".56"/>
+<path d="M0 370Q152 344 267 319T461 325Q576 280 693 314T877 303Q1028 258 1200 337V520H0Z" fill="#b3d4ce"/>
+<path d="M0 446Q209 413 333 456T629 453Q814 405 971 448T1200 426V520H0Z" fill="#205f61" opacity=".75"/>
+<g stroke="#fff3d3" fill="none" stroke-width="2.25" stroke-linecap="round" opacity=".65"><path d="M715 352q76-10 149 0 M849 377q62-7 127-1 M396 392q104-9 202 0 M1006 404q44-4 91 0"/></g>
+
+<g fill="#3a7e65"><path d="M42 444 C96 340 212 342 273 400 Q199 460 42 444Z"/><path d="M249 478 Q269 370 394 387 Q354 465 249 478Z"/><path d="M546 429 Q658 349 778 421 Q677 490 546 429Z"/></g>
+<path d="M376 447 Q395 337 389 285" stroke="#37785e" stroke-width="5" fill="none"/>
+<path d="M388 291 C337 282 335 241 342 236 Q371 239 389 267 Q380 234 401 207 Q425 232 412 266 Q436 239 460 249 Q456 291 388 291Z" fill="#e4a6b7"/>
+<path d="M386 282 Q396 259 402 223 M396 283 Q418 274 442 259" fill="none" stroke="#f9d8d9" stroke-width="3"/>
+<rect x="1127" y="444" width="41" height="41" rx="4" fill="#edb3c2" fill-opacity=".9"/>
+<path d="M1135 456h25m-25 8h25m-25 8h25m-13-20v25" stroke="#fff3d3" stroke-width="2" fill="none"/>
+</svg>
