@@ -1,0 +1,63 @@
+local M={}
+local weather,state=require("jieqi.weather"),require("jieqi.state")
+local open_win
+
+function M.open(opts)
+  if open_win and vim.api.nvim_win_is_valid(open_win) then
+    vim.api.nvim_set_current_win(open_win)
+    return
+  end
+  if vim.o.columns<28 or vim.o.lines<14 then
+    vim.notify("请放大终端窗口后再打开设置",vim.log.levels.WARN,{title="节序设置"})
+    return
+  end
+  local buf=vim.api.nvim_create_buf(false,true)
+  vim.bo[buf].bufhidden="wipe"
+  local width,height=math.min(54,vim.o.columns-6),8
+  local win=vim.api.nvim_open_win(buf,true,{
+    relative="editor",style="minimal",border="rounded",title=" 节序 · 设置 ",title_pos="center",
+    width=width,height=height,row=math.floor((vim.o.lines-height)/2)-1,col=math.floor((vim.o.columns-width)/2),
+  })
+  open_win=win
+  local function redraw()
+    if not vim.api.nvim_buf_is_valid(buf) then return end
+    local place,enabled=weather.location()
+    local lines={"","  城市："..(place or "未配置").."    天气："..(enabled and "开" or "关"),
+      "  节日动画："..(opts.motion() and "开" or "关"),"",
+      "  c  选择城市       x  开关天气",
+      "  u  刷新天气       a  开关节日动画",
+      "  q  关闭设置","  设置保存到本机"}
+    vim.bo[buf].modifiable=true
+    vim.api.nvim_buf_set_lines(buf,0,-1,false,lines)
+    vim.bo[buf].modifiable=false
+  end
+  local function close()
+    if vim.api.nvim_win_is_valid(win) then vim.api.nvim_win_close(win,true) end
+    opts.redraw()
+  end
+  local function problem(err) vim.notify(tostring(err or "无法保存设置"),vim.log.levels.WARN,{title="节序设置"}) end
+  local function map(k,fn) vim.keymap.set("n",k,fn,{buffer=buf,silent=true,nowait=true}) end
+  map("q",close);map("<Esc>",close)
+  map("c",function()
+    close()
+    vim.ui.input({prompt="天气城市：",default=weather.location() or ""},function(city)
+      if city and vim.trim(city)~="" then weather.choose(city,opts.redraw) end
+    end)
+  end)
+  map("x",function()
+    local ok,err=weather.toggle(opts.redraw)
+    if not ok then problem(err) end
+    redraw()
+  end)
+  map("u",function() weather.refresh(opts.redraw,true) end)
+  map("a",function()
+    if vim.env.NVIM_JIEQI_MOTION=="0" then problem("启动环境已强制禁用动画");return end
+    local value=not opts.motion()
+    local ok,err=state.write("welcome",{motion=value})
+    if not ok then problem(err);return end
+    opts.set_motion(value)
+    redraw()
+  end)
+  redraw()
+end
+return M

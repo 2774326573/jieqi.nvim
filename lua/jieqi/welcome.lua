@@ -1,5 +1,6 @@
 -- Standalone colour data and an optional adapter to Snacks dashboard.
 local M = {}
+local calendar,weather = require("jieqi.calendar"),require("jieqi.weather")
 local palettes = {
   spring = {name="春 · 柳岸初晴", bg="#142520", fg="#E1EDDB", muted="#A3BCA7", accent="#B3D4A0"},
   summer = {name="夏 · 荷风入夜", bg="#10262D", fg="#E0EFEB", muted="#9BBDBD", accent="#87DBCE"},
@@ -99,7 +100,14 @@ function M.sections()
       local season,style=M.season(c.date)
       boards[dashboard.buf]={ view=dashboard, season=season, festival=c.festival }
       theme_window(dashboard,style)
-      local head={"节 序",style.name,c.date}
+      local head={"节 序",style.name,c.date,calendar.lunar_label(c.date)}
+      local wide=vim.api.nvim_win_get_width(dashboard.win)>=dashboard.opts.width*2+dashboard.opts.pane_gap+6
+      if not wide then
+        for _, line in ipairs(calendar.week(c.date)) do head[#head+1]=line end
+      end
+      if not wide then
+        for _, line in ipairs(weather.lines()) do head[#head+1]=line end
+      end
       if c.festival then
         local fest=require("jieqi.palette").themes[c.festival]
         head[#head+1]=fest[1]
@@ -107,10 +115,19 @@ function M.sections()
       local names={}
       for i=1,math.min(#c.events,2) do names[#names+1]=vim.fn.strcharpart(c.events[i].name,0,16) end
       if #names>0 then head[#head+1]="纪念日："..table.concat(names,"、") end
+      if wide then
+        return {
+          {header=table.concat(head,"\n"),padding=2},
+          {header="天气\n"..table.concat(weather.lines(),"\n"),pane=2,padding=2},
+          {header="公历月历\n"..table.concat(calendar.month(c.date),"\n"),pane=2,padding=1},
+        }
+      end
       return {header=table.concat(head,"\n"),padding=2}
     end,
     {section="keys",gap=1,padding=1},
     {desc="节序清单",key="t",action=":JieqiList"},
+    {desc="打开月历",key="C",action=":JieqiCalendar"},
+    {desc="天气与动画设置",key="w",action=":JieqiSettings"},
     {desc="打开四季插画",key="i",action=":JieqiArt",padding=1},
     {section="startup",enabled=function() return pcall(require,"lazy.stats") end},
   }
@@ -119,6 +136,35 @@ end
 function M.attach(snacks)
   snacks.config.dashboard.sections=M.sections()
   local group=vim.api.nvim_create_augroup("JieqiSnacksWelcome",{clear=true})
+  local function redraw()
+    if active_board() then snacks.dashboard.update() end
+  end
+  local saved=require("jieqi.state").read("welcome")
+  if saved and type(saved.motion)=="boolean" and vim.g.jieqi_welcome_motion==nil then
+    vim.g.jieqi_welcome_motion=saved.motion and 1 or 0
+  end
+  weather.commands(redraw)
+  vim.api.nvim_create_user_command("JieqiSettings",function()
+    require("jieqi.settings").open({
+      redraw=redraw, motion=allowed_motion,
+      set_motion=function(enabled)
+        vim.g.jieqi_welcome_motion=enabled and 1 or 0
+        if active_board() then snacks.dashboard.update() end
+        sync_motion()
+      end,
+    })
+  end,{force=true})
+  vim.api.nvim_create_user_command("JieqiCalendar",function()
+    local date=require("jieqi").context().date
+    local lines={date,calendar.lunar_label(date),""}
+    vim.list_extend(lines,calendar.month(date))
+    vim.cmd.tabnew()
+    local buf=vim.api.nvim_get_current_buf()
+    vim.bo[buf].buftype="nofile";vim.bo[buf].bufhidden="wipe";vim.bo[buf].swapfile=false
+    vim.api.nvim_buf_set_lines(buf,0,-1,false,lines)
+    vim.bo[buf].modifiable=false;vim.bo[buf].modified=false
+    vim.keymap.set("n","q","<cmd>tabclose<cr>",{buffer=buf,silent=true})
+  end,{force=true})
   vim.api.nvim_create_autocmd("BufWipeout",{group=group,callback=function(event)
     boards[event.buf]=nil
   end})
@@ -131,6 +177,10 @@ function M.attach(snacks)
       end
     end
     sync_motion()
+    if active_board() then weather.refresh(redraw) end
+  end})
+  vim.api.nvim_create_autocmd("CursorHold",{group=group,callback=function()
+    if active_board() then weather.refresh(redraw) end
   end})
   vim.api.nvim_create_autocmd({"WinEnter","BufEnter"},{group=group,callback=function()
     vim.schedule(sync_motion)

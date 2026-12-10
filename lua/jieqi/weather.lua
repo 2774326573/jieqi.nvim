@@ -1,0 +1,142 @@
+-- Network is opt-in: only configured city coordinates go to Open-Meteo.
+local M={}
+local state=require("jieqi.state")
+local S={}
+local function valid_coord(x,limit)
+  return type(x)=="number" and x==x and x>=-limit and x<=limit
+end
+local function clean(s)
+  if type(s)~="string" then return "" end
+  return vim.fn.strcharpart(vim.trim((s:gsub("[%c]"," "))),0,36)
+end
+local function validate(obj)
+  return type(obj)=="table" and clean(obj.name)~="" and valid_coord(obj.latitude,90) and valid_coord(obj.longitude,180)
+end
+local function get_config()
+  if S.config_loaded then return S.config end
+  S.config_loaded=true
+  local obj=state.read("weather")
+  if validate(obj) then S.config=obj end
+  return S.config
+end
+function M.location()
+  local cfg=get_config()
+  return cfg and clean(cfg.name) or nil, cfg and cfg.enabled~=false or false
+end
+function M.toggle(redraw)
+  local cfg=get_config()
+  if not cfg then return nil,"先选择天气城市" end
+  local next_cfg=vim.deepcopy(cfg)
+  next_cfg.enabled=cfg.enabled==false
+  local ok,err=state.write("weather",next_cfg)
+  if not ok then return nil,err end
+  S={config=next_cfg,config_loaded=true}
+  if next_cfg.enabled then M.refresh(redraw,true) end
+  if redraw then redraw() end
+  return true
+end
+local descriptions={[0]="晴",[1]="大致晴朗",[2]="多云",[3]="阴",[45]="雾",[48]="冻雾",
+ [51]="小毛毛雨",[53]="毛毛雨",[55]="浓毛毛雨",[56]="冻毛毛雨",[57]="强冻毛毛雨",
+ [61]="小雨",[63]="中雨",[65]="大雨",[66]="冻雨",[67]="强冻雨",
+ [71]="小雪",[73]="中雪",[75]="大雪",[77]="米雪",[80]="小阵雨",[81]="阵雨",[82]="强阵雨",
+ [85]="阵雪",[86]="强阵雪",[95]="雷雨",[96]="雷雨伴冰雹",[99]="强雷雨伴冰雹"}
+local function rounded(val)
+  if type(val)=="number" and val==val and math.abs(val)<1000 then return ("%.0f"):format(val) end
+end
+function M.parse(obj)
+  if type(obj)~="table" or type(obj.current)~="table" then return nil end
+  local c=obj.current
+  local t=rounded(c.temperature_2m)
+  if not t then return nil end
+  local d=type(obj.daily)=="table" and obj.daily or {}
+  local function first(v) return type(v)=="table" and rounded(v[1]) or nil end
+  local at=type(c.time)=="string" and c.time:match("T(%d%d:%d%d)$") or nil
+  return {condition=descriptions[c.weather_code] or "天气未知", temp=t,
+    feels=rounded(c.apparent_temperature),humidity=rounded(c.relative_humidity_2m),
+    low=first(d.temperature_2m_min), high=first(d.temperature_2m_max), at=at}
+end
+local function offline()
+  local v=tostring(vim.env.NVIM_OFFLINE or ""):lower()
+  return v=="1" or v=="true" or v=="yes"
+end
+local function request(url,cb)
+  if vim.fn.executable("curl")~=1 then cb(nil,"找不到 curl");return end
+  local ok=pcall(vim.system,{"curl","-q","--fail","--silent","--show-error","--proto","=https",
+    "--connect-timeout","3","--max-time","7","--max-filesize","131072",url},{text=true},function(result)
+    vim.schedule(function()
+      local valid, d=pcall(vim.json.decode,result.stdout or "")
+      if result.code~=0 or not valid or type(d)~="table" or d.error then cb(nil,"天气服务暂不可用")
+      else cb(d) end
+    end)
+  end)
+  if not ok then cb(nil,"无法启动天气请求") end
+end
+function M.refresh(redraw, force)
+  local config=get_config()
+  if not config or config.enabled==false or offline() or S.busy or (not force and (S.next_at or 0)>os.time()) then return end
+  S.busy=true
+  S.next_at=os.time()+1800
+  local url=("https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"):format(config.latitude,config.longitude)
+    .."&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code"
+    .."&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1"
+  request(url,function(result,err)
+    if S.config~=config then return end
+    S.busy=false
+    local parsed=M.parse(result)
+    if parsed then S.weather=parsed;S.error=nil
+    else S.error=err or "未返回温度"; S.next_at=os.time()+300 end
+    if redraw then vim.schedule(redraw) end
+  end)
+end
+function M.lines()
+  local config=get_config()
+  if not config then return {"天气未设置 · :JieqiWeatherCity 城市名"} end
+  local place=clean(config.name)
+  if config.enabled==false then return {place.." · 天气已关闭"} end
+  if offline() then return {place.." · 离线，未查询天气"} end
+  local d=S.weather
+  if not d then return {place.." · "..(S.error or "正在查询天气")} end
+  local first=place.." · "..d.condition.."  "..d.temp.."°C"
+  if d.low and d.high then first=first.."（"..d.low.."～"..d.high.."°C）" end
+  local more={}
+  if d.feels then more[#more+1]="体感 "..d.feels.."°C" end
+  if d.humidity then more[#more+1]="湿度 "..d.humidity.."%" end
+  if d.at then more[#more+1]=d.at end
+  more[#more+1]=S.error and "上次数据" or "Open-Meteo"
+  return {first,table.concat(more,"  ·  ")}
+end
+local function notify(msg,level) vim.notify(msg,level or vim.log.levels.INFO,{title="节序天气"}) end
+function M.choose(city,redraw)
+    if offline() then notify("当前为离线模式，未搜索城市",vim.log.levels.WARN);return end
+    local dial=clean(city)
+    if #dial<2 then return end
+    local enc=dial:gsub("[^A-Za-z0-9_.~-]",function(c) return ("%%%02X"):format(c:byte()) end)
+    request("https://geocoding-api.open-meteo.com/v1/search?language=zh&count=8&name="..enc,function(data,err)
+      if not data then notify(err,vim.log.levels.WARN);return end
+      local choices={}
+      for _,place in ipairs(type(data.results)=="table" and data.results or {}) do
+        if validate(place) then choices[#choices+1]=place end
+      end
+      if #choices==0 then notify("没有找到城市，可试中文拼音或英文地名。");return end
+      vim.ui.select(choices,{prompt="选择天气城市", format_item=function(loc)
+        return clean(loc.name).." · "..clean(loc.admin1).." · "..clean(loc.country)
+      end},function(choice)
+        if not choice then return end
+        local config={name=clean(choice.name),latitude=choice.latitude,longitude=choice.longitude}
+        local good,err2=state.write("weather",config)
+        if not good then notify(tostring(err2 or "无法保存城市"),vim.log.levels.WARN);return end
+        S={config=config,config_loaded=true}
+        M.refresh(redraw,true)
+        if redraw then redraw() end
+      end)
+    end)
+end
+function M.commands(redraw)
+  vim.api.nvim_create_user_command("JieqiWeatherCity",function(args) M.choose(args.args,redraw) end,
+    {nargs="+",force=true})
+  vim.api.nvim_create_user_command("JieqiWeather",function()
+    M.refresh(function() if redraw then redraw() end; notify(table.concat(M.lines(),"\n")) end,true)
+    notify(table.concat(M.lines(),"\n"))
+  end,{force=true})
+end
+return M
