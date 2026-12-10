@@ -1,0 +1,108 @@
+local count=0
+local function check(ok,label)
+  assert(ok,label)
+  count=count+1
+end
+local function eq(a,b,label) check(a==b,(label or "")..": "..tostring(a).." ~= "..tostring(b)) end
+local date,plugin,tasks,popup=require("jieqi.dates"),require("jieqi"),require("jieqi.tasks"),require("jieqi.popup")
+local source=require("jieqi.data")
+local lunar={spring_festival="01-01",lantern_festival="01-15",dragon_boat="05-05",qixi="07-07",mid_autumn="08-15",double_ninth="09-09"}
+for year=2025,2036 do
+  for key,md in pairs(source[year].festivals) do
+    local iso=year.."-"..md
+    eq(date.festival(iso),key,iso)
+    if lunar[key] then
+      local m,leap=date.lunar(iso)
+      eq(m,lunar[key],iso); eq(leap,false,iso)
+    end
+  end
+end
+eq(date.festival("2027-02-06"),"spring_festival")
+eq(date.festival("2027-02-07"),nil)
+eq(date.festival("2030-02-03"),"spring_festival")
+eq(date.festival("2037-02-15"),nil)
+eq(date.parse("2026-02-29"),nil)
+eq(date.parse("2026-99-99"),nil)
+eq(date.next_day("2028-02-28"),"2028-02-29")
+eq(date.next_day("2028-12-31"),"2029-01-01")
+eq(date.today("china",1797955199),"2026-12-22")
+eq(date.today("china",1797955200),"2026-12-23")
+local month,leap=date.lunar("2025-07-25")
+eq(month,"06-01");eq(leap,true)
+local personal={{name="纪念日甲",lunar="06-01",art={"◎"},theme="paper"},
+                {name="纪念日乙",date="12-22",art={"✿"}},
+                {name="纪念日丙",lunar="06-01",include_leap=true}}
+eq(#date.events("2025-07-25",personal),1)
+eq(#date.events("2025-06-25",personal),2)
+eq(plugin.plan("2025-06-25",{events=personal}),"jieqi-paper")
+local fake="2026-12-21"
+plugin.setup({date_provider=function() return fake end,events=personal,reminder_ms=500})
+eq(vim.g.colors_name,"jieqi-night")
+fake="2026-12-22";plugin.refresh()
+eq(vim.g.colors_name,"jieqi-winter-solstice")
+vim.cmd("JieqiTheme qixi")
+eq(vim.g.colors_name,"jieqi-qixi")
+fake="2027-02-06";plugin.refresh()
+eq(vim.g.colors_name,"jieqi-qixi")
+vim.cmd("JieqiTheme auto")
+eq(vim.g.colors_name,"jieqi-spring-festival")
+vim.cmd("colorscheme default")
+fake="2027-02-20";plugin.refresh()
+eq(vim.g.colors_name,"default")
+vim.cmd("JieqiTheme auto")
+eq(vim.g.colors_name,"jieqi-lantern-festival")
+fake="2026-12-22";plugin.refresh()
+local state_file=vim.fn.stdpath("state").."/jieqi/tasks.json"
+check(tasks.add("校对清单","todo"),"add persisted")
+check(tasks.add("构建项目","task"),"add task")
+check(tasks.pin(1,tasks.list()[1]),"pin persisted")
+eq(#tasks.summary().pinned,1)
+eq(tasks.summary().count,2)
+eq(tasks.toggle(1,{text="错误的选择",kind="todo",done=false}),nil)
+local bad=vim.fn.tempname()
+vim.fn.writefile({"[corrupt"},bad)
+eq(tasks.add("不应覆盖","todo",bad),nil)
+eq(vim.fn.readfile(bad)[1],"[corrupt")
+vim.uv.fs_unlink(bad)
+vim.cmd("JieqiWelcome")
+local function contents() return table.concat(vim.api.nvim_buf_get_lines(0,0,-1,false),"\n") end
+check(contents():find("节序 · 欢迎",1,true),"welcome buffer")
+check(contents():find("冬至数九",1,true),"festival art")
+check(contents():find("纪念日乙",1,true) and contents():find("✿",1,true),"personal art")
+local function key(k)
+  local name=vim.api.nvim_replace_termcodes(k,true,false,true)
+  vim.api.nvim_feedkeys(name,"x",false)
+end
+key("l")
+eq(#vim.api.nvim_list_tabpages(),2)
+check(contents():find("重要事项",1,true),"important section")
+vim.cmd("JieqiList")
+eq(#vim.api.nvim_list_tabpages(),2)
+local function go(text)
+  for i,l in ipairs(vim.api.nvim_buf_get_lines(0,0,-1,false)) do
+    if l:find(text,1,true) then vim.api.nvim_win_set_cursor(0,{i,0}); return end
+  end
+  error("missing "..text)
+end
+go("校对清单");key("<CR>")
+eq(tasks.summary().count,1)
+eq(#tasks.summary().pinned,0)
+go("构建项目");key("!")
+eq(tasks.summary().pinned[1],"构建项目")
+vim.ui.input=function(_,cb) cb("新建待办") end
+key("a")
+check(contents():find("新建待办",1,true),"mapping wrote and refreshed")
+eq(tasks.summary().count,2)
+local before=vim.api.nvim_get_current_win()
+vim.cmd("JieqiInfo")
+local floats={}
+for _,win in ipairs(vim.api.nvim_list_wins()) do
+  local cfg=vim.api.nvim_win_get_config(win)
+  if cfg.relative~="" then floats[#floats+1]=win;eq(cfg.focusable,false) end
+end
+eq(#floats,1);eq(vim.api.nvim_get_current_win(),before)
+local floating=table.concat(vim.api.nvim_buf_get_lines(vim.api.nvim_win_get_buf(floats[1]),0,-1,false),"\n")
+check(floating:find("构建项目",1,true)~=nil,"important title")
+check(vim.wait(1000,function() return not vim.api.nvim_win_is_valid(floats[1]) end),"float expires")
+check(vim.uv.fs_stat(state_file)~=nil,"tasks on disk")
+print(("Jieqi: %d checks passed"):format(count))
