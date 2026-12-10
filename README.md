@@ -47,7 +47,7 @@ require("jieqi").setup({
 
 ## LazyVim 的全页欢迎模式
 
-若只给欢迎页配色，设置 `editor_themes = false` 保持编辑区的主题。已有 Snacks Dashboard 的配置可设置 `welcome = false`，在 Snacks 初始化后、`UIEnter` 前调用 `require("jieqi.welcome").attach(require("snacks"))`。保留原菜单，用春、夏、秋、冬的窗内配色接管完整欢迎页；退出欢迎页恢复原高亮。按 `i` 或运行 `:JieqiArt` 打开当天季节的原创 SVG，未把 SVG 作为终端内联背景，也不会自动打开外部程序。
+若只给欢迎页配色，设置 `editor_themes = false` 保持编辑区的主题。已有 Snacks Dashboard 的配置可设置 `welcome = false`，在 Snacks 初始化后、`UIEnter` 前调用 `require("jieqi.welcome").attach(require("snacks"))`。保留原菜单，用春、夏、秋、冬的字符风景覆盖整个欢迎窗口，中央菜单单独留白；退出欢迎页恢复原高亮。按 `i` 或运行 `:JieqiArt` 打开当天季节的原创 SVG，未把 SVG 作为终端内联背景，也不会自动打开外部程序。
 
 ## 操作
 

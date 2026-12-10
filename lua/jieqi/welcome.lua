@@ -8,7 +8,7 @@ local palettes = {
 }
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
 local namespace = vim.api.nvim_create_namespace("jieqi-welcome")
-local painted = {}
+local painted, boards = {}, {}
 
 function M.season(iso)
   local y, month = require("jieqi.dates").parse(iso)
@@ -51,7 +51,8 @@ function M.sections()
   return {
     function(dashboard)
       local c=require("jieqi").context()
-      local _,style=M.season(c.date)
+      local season,style=M.season(c.date)
+      boards[dashboard.buf]={ view=dashboard, season=season }
       theme_window(dashboard,style)
       local head={"节 序",style.name,c.date}
       if c.festival then
@@ -73,6 +74,17 @@ end
 function M.attach(snacks)
   snacks.config.dashboard.sections=M.sections()
   local group=vim.api.nvim_create_augroup("JieqiSnacksWelcome",{clear=true})
+  vim.api.nvim_create_autocmd("BufWipeout",{group=group,callback=function(event)
+    boards[event.buf]=nil
+  end})
+  vim.api.nvim_create_autocmd("User",{group=group,pattern="SnacksDashboardUpdatePost",callback=function()
+    for buf,board in pairs(boards) do
+      if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
+        and vim.api.nvim_win_get_buf(board.view.win)==buf then
+        require("jieqi.canvas").draw(board.view,board.season,namespace)
+      end
+    end
+  end})
   vim.api.nvim_create_autocmd("User",{group=group,pattern="JieqiDateChanged",callback=function()
     if vim.bo.filetype=="snacks_dashboard" then snacks.dashboard.update() end
   end})
