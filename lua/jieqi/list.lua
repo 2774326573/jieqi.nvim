@@ -98,16 +98,16 @@ function M.open(kind)
   vim.api.nvim_win_set_buf(win,buf)
   vim.bo[buf].bufhidden="wipe"
   vim.bo[buf].filetype="jieqi"
-  local function map(key,fn) vim.keymap.set("n",key,fn,{buffer=buf,silent=true}) end
-  map("q",function()
+  local function map(key,desc,fn) vim.keymap.set("n",key,fn,{buffer=buf,silent=true,desc="节序："..desc}) end
+  map("q","关闭当前节序页",function()
     if #vim.api.nvim_list_tabpages()>1 and kind=="list" then vim.cmd("tabclose")
     else vim.cmd("enew") end
   end)
-  map("r",function() require("jieqi").refresh(true) end)
+  map("r","刷新节序页",function() require("jieqi").refresh(true) end)
   if kind=="welcome" then
-    map("l",function() M.open("list") end)
-    map("e",function() vim.cmd("enew") end)
-    map("f",function()
+    map("l","打开清单",function() M.open("list") end)
+    map("e","新建缓冲区",function() vim.cmd("enew") end)
+    map("f","打开文件",function()
       vim.ui.input({prompt="打开文件：",completion="file"},function(path)
         if path and path~="" then
           vim.api.nvim_cmd({cmd="edit",args={vim.fn.expand(path)},magic={bar=false,file=false}},{})
@@ -123,8 +123,8 @@ function M.open(kind)
         M.redraw()
       end)
     end
-    map("t",function() add("task") end)
-    map("a",function() add("todo") end)
+    map("t","新建任务",function() add("task") end)
+    map("a","新建待办",function() add("todo") end)
     local function act(fn)
       local row=state.items[vim.api.nvim_win_get_cursor(0)[1]]
       if not row then return end
@@ -132,8 +132,8 @@ function M.open(kind)
       if not ok then notify(err) end
       M.redraw()
     end
-    map("<CR>",function() act(tasks.toggle) end)
-    map("!",function() act(tasks.pin) end)
+    map("<CR>","切换完成",function() act(tasks.toggle) end)
+    map("!","切换重要",function() act(tasks.pin) end)
   end
   for hl,link in pairs({JieqiArt="Title",JieqiHeading="Title",JieqiMuted="Comment"}) do vim.api.nvim_set_hl(0,hl,{link=link,default=true}) end
   render(state)
