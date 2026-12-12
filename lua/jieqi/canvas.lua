@@ -23,7 +23,7 @@ function M.ranges(width, line)
   return ranges
 end
 
-function M.draw(dashboard, season, namespace, festival, time, light, view, intl_id)
+function M.draw(dashboard, season, namespace, festival, time, light, view)
   local buf,win=dashboard.buf,dashboard.win
   local width,height=vim.api.nvim_win_get_width(win),vim.api.nvim_win_get_height(win)
   vim.api.nvim_buf_clear_namespace(buf,marks,0,-1)
@@ -35,24 +35,13 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, intl_
   local lane,offset
   if active then
     offset=#pal
-    local renderer=view.id=="lantern_festival" and street or close
+    local renderer=view.international and international
+      or (view.id=="lantern_festival" and street or close)
     vim.list_extend(pal,renderer.palette(view,light))
     lane=renderer.sample(view,light,time)
   end
   local moving=not active and time and motion.frame(motion.scene_effect(season,light,festival),time,width,height*2) or {}
-  local foreground={}
-  if not active then
-    if festival then
-      foreground=front.frame(festival,time,width,height*2) or {}
-    elseif intl_id then
-      local intl_pal=international.palette(intl_id)
-      if #intl_pal>0 then
-        local intl_offset=#pal
-        vim.list_extend(pal,intl_pal)
-        foreground=international.frame(intl_id,time,width,height*2,intl_offset) or {}
-      end
-    end
-  end
+  local foreground=not active and front.frame(festival,time,width,height*2) or {}
   local function pixel(x,y)
     local at=y*width+x
     if active then

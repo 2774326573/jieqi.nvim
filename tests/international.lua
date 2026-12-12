@@ -2,6 +2,7 @@ local intl = require("jieqi.international")
 local canvas = require("jieqi.canvas")
 local jieqi = require("jieqi")
 local welcome = require("jieqi.welcome")
+local landscape = require("jieqi.landscape")
 
 -- 1. Match all 5 international holidays and reject regular dates
 assert(intl.match("2026-01-01").id == "new_year")
@@ -11,23 +12,28 @@ assert(intl.match("2026-10-31").id == "halloween")
 assert(intl.match("2026-12-25").id == "christmas")
 assert(intl.match("2026-12-12") == nil)
 
--- 2. Pixel frame generation stays within bounds and uses valid palette indices
-for _, id in ipairs({ "new_year", "valentines", "labor_day", "halloween", "christmas" }) do
-  local pal = intl.palette(id)
-  assert(#pal >= 4, "palette too small for " .. id)
-  local w, h = 80, 48
-  local offset = 10
-  local frame = intl.frame(id, 1.5, w, h, offset)
-  local count = 0
-  for idx, col in pairs(frame) do
-    assert(idx >= 0 and idx < w * h, "pixel index out of bounds for " .. id)
-    assert(col > offset and col <= offset + #pal, "palette index out of bounds for " .. id)
-    count = count + 1
+-- 2. Full 24-slot daylight/dusk palette & 184x106 normalized sampler for all 5 scenes
+for _, iso in ipairs({ "2026-01-01", "2026-02-14", "2026-05-01", "2026-10-31", "2026-12-25" }) do
+  local v = intl.view(iso, "20:30")
+  assert(v and v.international and v.near == 1, "expected international view for " .. iso)
+  local light = landscape.light("winter", "20:30")
+  local pal = intl.palette(v, light)
+  assert(#pal == 24, "expected 24 palette slots for " .. v.id)
+  local sample = intl.sample(v, light, 0.5)
+  local used = {}
+  for y = 0, 10 do
+    for x = 0, 10 do
+      local c = sample(x / 10, y / 10)
+      assert(c >= 1 and c <= 24, "invalid color slot for " .. v.id)
+      used[c] = true
+    end
   end
-  assert(count >= 10, "expected visible decoration pixels for " .. id)
+  local n = 0
+  for _ in pairs(used) do n = n + 1 end
+  assert(n >= 4, "scene too flat for " .. v.id)
 end
 
--- 3. Non-conflicting date (Christmas 2026-12-25) shows international title & draws canvas without error
+-- 3. Non-conflicting date (Christmas 2026-12-25) renders full scene & title
 jieqi.setup({ welcome = false, editor_themes = false })
 local orig_ctx = jieqi.context
 jieqi.context = function()
@@ -39,17 +45,13 @@ local win = vim.api.nvim_get_current_win()
 vim.api.nvim_win_set_buf(win, buf)
 local dashboard = { buf = buf, win = win, opts = { width = 50, pane_gap = 4 }, lines = {} }
 local header_blocks = welcome.sections()[1](dashboard)
-local joined = ""
-if header_blocks.header then
-  joined = header_blocks.header
-else
-  for _, b in ipairs(header_blocks) do
-    joined = joined .. "\n" .. (b.header or "")
-  end
+local joined = header_blocks.header or ""
+if not header_blocks.header then
+  for _, b in ipairs(header_blocks) do joined = joined .. "\n" .. (b.header or "") end
 end
 assert(joined:find("圣诞节 · 雪夜松灯", 1, true), "Christmas label missing: " .. joined)
 local ns = vim.api.nvim_create_namespace("jieqi-intl-test")
-canvas.draw(dashboard, "winter", ns, nil, 0.5, nil, nil, "christmas")
+canvas.draw(dashboard, "winter", ns, nil, 0.5, landscape.light("winter", "20:30"), intl.view("2026-12-25", "20:30"))
 
 -- 4. Opt-out toggle hides international holiday
 vim.g.jieqi_international = 0
@@ -74,4 +76,4 @@ end
 assert(ov_joined:find("上元灯市 · 情人节", 1, true), "overlap should merge traditional + international title: " .. ov_joined)
 
 vim.g.jieqi_international = nil
-print("International holidays: 5 dates, pixel frames, opt-out toggle, and traditional-priority overlap passed")
+print("International full-scene holidays: 5 dates, 24-slot palettes, opt-out toggle, and traditional-priority overlap passed")

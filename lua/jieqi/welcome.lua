@@ -58,7 +58,7 @@ local function sync_motion()
         return
       end
       local t=(vim.uv.hrtime()-epoch)/1e9
-      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t,weather.light(current.season),current.scene,current.international)
+      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t,weather.light(current.season),current.scene)
     end)
   end)
 end
@@ -196,10 +196,15 @@ function M.sections()
       end
       local intl_day=allowed_international() and international.match(c.date) or nil
       local has_trad_scene=c.festival~=nil or (scene~=nil and (scene.near or 0)>0)
-      boards[dashboard.buf].international=(not has_trad_scene and intl_day) and intl_day.id or nil
+      if not has_trad_scene and intl_day then
+        boards[dashboard.buf].scene=international.view(c.date,calendar_t)
+        scene=boards[dashboard.buf].scene
+      end
       if c.festival then
         local fest=require("jieqi.palette").themes[c.festival]
         head[#head+1]=fest[1]..(intl_day and (" · "..intl_day.name) or "")
+      elseif scene and scene.international then
+        head[#head+1]=scene.label
       elseif scene and scene.cue then
         local cue_title=scene.cue=="midnight" and "跨年烟花 · 开门爆竹" or "除夕守岁"
         head[#head+1]=cue_title..(intl_day and (" · "..intl_day.name) or "")
@@ -295,7 +300,7 @@ function M.attach(snacks)
     for buf,board in pairs(boards) do
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
         and vim.api.nvim_win_get_buf(board.view.win)==buf then
-        require("jieqi.canvas").draw(board.view,board.season,namespace,board.festival,nil,weather.light(board.season),board.scene,board.international)
+        require("jieqi.canvas").draw(board.view,board.season,namespace,board.festival,nil,weather.light(board.season),board.scene)
       end
     end
     sync_motion()
