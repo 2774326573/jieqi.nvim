@@ -116,6 +116,14 @@ local function show_key_first(item)
   return item
 end
 
+local function is_wide(dashboard)
+  if not (dashboard and dashboard.win and vim.api.nvim_win_is_valid(dashboard.win)) then
+    return false
+  end
+  local opts = dashboard.opts or {}
+  return vim.api.nvim_win_get_width(dashboard.win) >= (opts.width or 60) * 2 + (opts.pane_gap or 4) + 6
+end
+
 local function menu_sections(dashboard)
   local presets=vim.deepcopy(dashboard.opts.preset.keys)
   local tools={
@@ -148,6 +156,10 @@ local function menu_sections(dashboard)
     item.align="center"
   end
   presets.gap,presets.padding=1,1
+  if is_wide(dashboard) then
+    presets.pane=2
+    tools.pane=2
+  end
   return {presets,tools}
 end
 
@@ -170,7 +182,7 @@ function M.sections()
         clock_text=clock_text.." · "..require("jieqi.landscape").shichen(t)
       end
       local head={"节 序",style.name,c.date,calendar.lunar_label(c.date),clock_text}
-      local wide=vim.api.nvim_win_get_width(dashboard.win)>=dashboard.opts.width*2+dashboard.opts.pane_gap+6
+      local wide=is_wide(dashboard)
       if not wide then
         for _, line in ipairs(calendar.week(c.date)) do head[#head+1]=line end
       end
@@ -191,9 +203,9 @@ function M.sections()
       if #names>0 then head[#head+1]="纪念日："..table.concat(names,"、") end
       if wide then
         return {
-          {header=table.concat(head,"\n"),padding=2},
-          {header="天气\n"..table.concat(weather.lines(),"\n"),pane=2,padding=2},
-          {header="公历月历\n"..table.concat(calendar.month(c.date),"\n"),pane=2,padding=1},
+          {header="公历月历\n"..table.concat(calendar.month(c.date),"\n"),pane=1,padding=2},
+          {header=table.concat(head,"\n"),pane=1,padding=2},
+          {header="天气\n"..table.concat(weather.lines(),"\n"),pane=1,padding=2},
         }
       end
       return {header=table.concat(head,"\n"),padding=2}
