@@ -161,6 +161,107 @@ local function spring_lamp(d,x,y,s,t,fine)
   l(14,x,y+s*.50,x,y+s*(fine and .56 or .84),.0027)
 end
 
+-- The gateway uses lintel, inset panels and a narrow light seam rather
+-- than painting the whole opening bright. Side walls follow the perspective.
+local function spring_gateway(d,v)
+  local r,e,g,l=d.r,d.e,d.g,d.l
+  for _,side in ipairs({-1,1}) do
+    local function x(u) return side<0 and u or 1-u end
+    g(5,x(0),.243,x(.35),.316,x(.35),.702,x(0),.811)
+    g(4,x(0),.729,x(.35),.651,x(.35),.702,x(0),.811)
+    g(6,x(0),.246,x(.35),.316,x(.35),.327,x(0),.269)
+    for j=0,6 do
+      local a,b=.337+j*.057,.351+j*.042
+      l(j%3==1 and 22 or 16,x(0),a,x(.35),b,.0017)
+      if j<6 then
+        for k=0,3 do
+          local u=(k+(j%2==0 and .48 or .98))*.081
+          local yy=a+(b-a)*u/.35
+          l(22,x(u),yy,x(u),yy+.057-.015*u/.35,.0017)
+        end
+      end
+    end
+    l(10,x(0),.733,x(.35),.654,.003)
+  end
+  r(22,.316,.214,.362,.479); tiled(d,.20,.81,.14)
+  r(8,.337,.226,.329,.462)
+  r(12,.344,.253,.315,.414)
+  -- Door leaves and trim.
+  for i,x in ipairs({.366,.510}) do
+    r(15,x,.277,.124,.374)
+    r(20,x+.005,.281,.109,.359)
+    r(7,x+.011,.292,.101,.338)
+    for j,y in ipairs({.306,.474}) do
+      r(15,x+.012,y,.097,.141)
+      r(8,x+.017,y+.008,.086,.121)
+      r(7,x+.023,y+.013,.074,.110)
+      l(20,x+.023,y+.013,x+.096,y+.013,.0028)
+      for k=0,3 do
+        local u=x+.031+k*.017
+        l(15,u,y+.025,u+.002*(k%2),y+.109,.0016)
+      end
+    end
+    if i==1 then r(8,.492,.277,.016,.372) end
+    local handle=x+(i==1 and .099 or .026)
+    e(8,handle,.460,.013,.025);e(21,handle,.447,.008,.014)
+    e(11,handle,.469,.009,.020);e(8,handle,.469,.005,.011)
+    r(11,x+.014,.632,.092,.006)
+  end
+  local night=v.cue=="vigil" or v.cue=="midnight"
+  r(night and 14 or 12,.498,.289,night and .005 or .003,.353)
+  r(18,.344,.651,.317,.021);r(12,.335,.672,.336,.031)
+  r(11,.328,.704,.351,.008);r(4,.323,.712,.361,.013)
+end
+
+local function spring_figure(d,x,y,h,coat,accent,face,t,pose)
+  local l,g,e=d.l,d.g,d.e
+  local s=h*.59
+  local function p(a,b) return x+a*s,y-b*h end
+  local function line(c,a,b,f,j,w)
+    local ax,ay=p(a,b)
+    local bx,by=p(f,j)
+    l(c,ax,ay,bx,by,w*s)
+  end
+  local function oval(c,a,b,rx,ry)
+    local ax,ay=p(a,b);e(c,ax,ay,rx*s,ry*h)
+  end
+  local function shape(c,...)
+    local points={...}
+    for i=1,#points,2 do points[i],points[i+1]=p(points[i],points[i+1]) end
+    g(c,unpack(points))
+  end
+  local stride=pose=="hang" and 0 or sin((t or .35)*3+x*4)*.078
+  oval(12,.10,-.014,.38,.035)
+  line(18,-.16,.39,-.24-stride,.055,.092)
+  line(19,.14,.39,.23+stride,.046,.096)
+  line(8,-.31-stride,.040,-.10-stride,.040,.060)
+  line(8,.14+stride,.035,.38+stride,.035,.059)
+  shape(accent,-.22,.756,.20,.745,.32,.427,.21,.313,-.26,.33,-.31,.46)
+  shape(coat,-.17,.737,.156,.716,.25,.408,.10,.347,-.23,.375,-.25,.48)
+  line(accent,-.19,.401,.18,.365,.025)
+  line(accent,.058,.675,.077,.414,.023)
+  oval(11,.108,.56,.017,.015);oval(11,.119,.48,.017,.015)
+  if pose=="hang" then
+    line(accent,.176,.68,.42,.735,.074)
+    line(coat,.42,.73,.51,.924,.066)
+    oval(21,.51,.949,.064,.040)
+    line(accent,-.20,.68,-.29,.482,.066)
+    oval(21,-.28,.467,.062,.035)
+  else
+    line(accent,-.20,.69,-.36+stride,.46,.068)
+    line(coat,.185,.68,.365-stride,.49,.070)
+    oval(21,.37-stride,.465,.061,.034)
+  end
+  oval(face,.017,.797,.201,.065)
+  oval(21,.018,.854,.172,.106)
+  oval(8,-.036,.923,.181,.082)
+  shape(18,-.204,.908,-.163,.986,.088,1.008,.157,.934,.050,.911)
+  oval(21,.117,.856,.079,.059)
+  oval(18,.148,.878,.034,.021)
+  line(face,-.16,.768,.18,.751,.045)
+  shape(face,.08,.754,.17,.749,.256,.613,.147,.622)
+end
+
 local function spring(d,v,L,t,fine)
   base(d); ground(d,.67)
   local r,e,g,l=d.r,d.e,d.g,d.l
@@ -178,15 +279,7 @@ local function spring(d,v,L,t,fine)
       end
     end
   end
-  g(5,0,.25,.35,.32,.35,.69,0,.81);g(6,.65,.27,1,.18,1,.82,.65,.69)
-  r(5,.32,.210,.35,.48);tiled(d,.20,.81,.14)
-  r(8,.34,.24,.33,.45);r(22,.36,.26,.28,.43);r(7,.38,.28,.23,.40)
-  r(8,.494,.28,.01,.37)
-  for i=0,8 do l(6,.385+i*.024,.285,.385+i*.024,.65,.002) end
-  r(17,.505,.295,.095,.331)
-  r(8,.52,.31,.079,.295)
-  for i=0,4 do r(16,.53+i*.012,.35,.003,.19) end
-  r(12,.35,.661,.32,.041);r(11,.32,.708,.37,.013)
+  spring_gateway(d,v)
   if v.near>.53 then
     for _,x in ipairs({.350,.622}) do
       r(15,x,.29,.025,.327);r(13,x+.005,.30,.014,.307)
@@ -200,9 +293,9 @@ local function spring(d,v,L,t,fine)
     r(22,x-.054,.712,.111,.126);e(11,x,.714,.052,.032)
     e(23,x,.672,.060,.052);e(13,x+.020,.655,.029,.032)
   end
-  person(d,.37,.81,.248,20,t,v.stage=="setup" and "hang" or "walk")
-  if v.near>.66 then person(d,.582,.79,.232,19,t,"walk") end
-  if v.stage=="festival" then person(d,.45,.736,.151,23,t,"walk") end
+  spring_figure(d,.394,.851,.370,20,15,13,t,v.stage=="setup" and "hang" or "walk")
+  if v.near>.66 then spring_figure(d,.606,.832,.332,19,18,16,t,"walk") end
+  if v.stage=="festival" then spring_figure(d,.487,.804,.212,20,15,14,t,"walk") end
   if v.cue=="vigil" or v.cue=="midnight" then
     for i=1,12 do
       local xx=.702+(i%3)*.014; local y=.72+.011*i
