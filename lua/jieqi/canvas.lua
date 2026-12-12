@@ -4,6 +4,7 @@ local M = {}
 local landscape,front,motion=require("jieqi.landscape"),require("jieqi.foreground"),require("jieqi.motion")
 local street=require("jieqi.lantern_street")
 local close=require("jieqi.festival_close")
+local spring_detail=require("jieqi.spring_detail")
 local international=require("jieqi.international")
 local marks = vim.api.nvim_create_namespace("jieqi-canvas")
 local palette_cache={}
@@ -33,12 +34,19 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
   local back=landscape.sample(season,light,width,height*2)
   local active=view and view.near>0
   local lane,offset
+  local fine=active and view.id=="spring_festival" and not view.international and view.near>.53
+    and vim.fn.strdisplaywidth("⣿")==1
+  local dots,inks
   if active then
     offset=#pal
     local renderer=view.international and international
       or (view.id=="lantern_festival" and street or close)
     vim.list_extend(pal,renderer.palette(view,light))
-    lane=renderer.sample(view,light,time)
+    lane=renderer.sample(view,light,time,fine)
+    if fine then
+      dots=spring_detail.frame(view,light,time,width,height,lane)
+      inks=spring_detail.colors()
+    end
   end
   local moving=not active and time and motion.frame(motion.scene_effect(season,light,festival),time,width,height*2) or {}
   local foreground=not active and front.frame(festival,time,width,height*2) or {}
@@ -61,7 +69,7 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
     return foreground[at] or moving[at] or back(x,y)
   end
   local glyph=vim.fn.strdisplaywidth("▀")==1 and "▀" or " "
-  local key=table.concat(pal)
+  local key=table.concat(pal)..(inks and table.concat(inks) or "")
   local cache=palette_cache[namespace]
   if not cache or cache.key~=key then
     cache={key=key,pairs={}}
@@ -84,11 +92,19 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
       for x=span[1],span[2]-1 do
         local down,up=pixel(x,2*row+1),pixel(x,2*row)
         local name="JieqiCanvas"..up.."_"..down
+        local char=up==down and " " or glyph
+        local fg,bg=pal[up],pal[down]
+        local dot=dots and dots[row*width+x]
+        if dot then
+          char=vim.fn.nr2char(0x2800+dot.mask)
+          name=name.."_dot"..dot.ink
+          fg=inks[dot.ink]
+          if up~=down then bg=street.mix(pal[up],pal[down],.5) end
+        end
         if not cache.pairs[name] then
-          vim.api.nvim_set_hl(namespace,name,{fg=pal[up],bg=pal[down]})
+          vim.api.nvim_set_hl(namespace,name,{fg=fg,bg=bg})
           cache.pairs[name]=true
         end
-        local char=up==down and " " or glyph
         local prev=chunks[#chunks]
         if prev and prev[2]==name then prev[1]=prev[1]..char
         else chunks[#chunks+1]={char,name} end
@@ -102,4 +118,3 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
   end
 end
 return M
-

@@ -2,6 +2,7 @@
 -- the lantern renderer, but each scene has its own architecture and silhouette.
 local mix=require("jieqi.lantern_street").mix
 local M={}
+local spring_detail=require("jieqi.spring_detail")
 local floor,abs,sin,cos=math.floor,math.abs,math.sin,math.cos
 local function clamp(x) return math.max(0,math.min(1,x)) end
 local colors={
@@ -138,10 +139,32 @@ local function lamp(d,x,y,s,t)
   d.e(14,x-.06*s,y,s*.18,s*.43)
   d.l(15,x,y+s*.50,x,y+s*.72,.003)
 end
-local function spring(d,v,L,t)
+local function spring_lamp(d,x,y,s,t,fine)
+  x=spring_detail.lamp_x(x,y,t)
+  local l,r,e=d.l,d.r,d.e
+  l(8,x,y-s*.80,x,y-s*.43,.0025)
+  e(15,x,y,s*.46,s*.49)
+  e(13,x-.025*s,y-s*.015,s*.415,s*.444)
+  e(14,x-.08*s,y-s*.025,s*.275,s*.377)
+  e(17,x-.125*s,y-s*.045,s*.100,s*.307)
+  for _,rib in ipairs({-.34,-.19,.19,.34}) do
+    for k=0,5 do
+      local a,b=k/6,(k+1)/6
+      l(rib<0 and 14 or 15,x+rib*s*(.46+.54*sin(a*math.pi)),y+s*(a*.82-.42),
+        x+rib*s*(.46+.54*sin(b*math.pi)),y+s*(b*.82-.42),.0018)
+    end
+  end
+  r(15,x-s*.21,y-s*.49,s*.42,s*.086)
+  r(21,x-s*.16,y-s*.473,s*.32,s*.039)
+  r(15,x-s*.18,y+s*.417,s*.36,s*.10)
+  r(21,x-s*.14,y+s*.445,s*.28,s*.042)
+  l(14,x,y+s*.50,x,y+s*(fine and .56 or .84),.0027)
+end
+
+local function spring(d,v,L,t,fine)
   base(d); ground(d,.67)
   local r,e,g,l=d.r,d.e,d.g,d.l
-  if v.cue=="midnight" then
+  if v.cue=="midnight" and not fine then
     -- Distant fireworks stay behind the roof. Near ground sparks are drawn last.
     for j,f in ipairs({{.17,.161,.12},{.83,.115,.135},{.468,.055,.067}}) do
       local phase=(j*.31+(t or .3)*.29)%1
@@ -171,7 +194,7 @@ local function spring(d,v,L,t)
     end
     r(13,.405,.244,.188,.031)
     for i=0,3 do r(14,.421+i*.047,.25,.020,.009) end
-    lamp(d,.22,.337,.094,t);lamp(d,.78,.301,.088,t)
+    for _,a in ipairs(spring_detail.lamps) do spring_lamp(d,a[1],a[2],a[3],t,fine) end
   end
   for _,x in ipairs({.16,.82}) do
     r(22,x-.054,.712,.111,.126);e(11,x,.714,.052,.032)
@@ -371,9 +394,9 @@ local function winter(d,v,L,t)
   person(d,.275,.828,.311,20,t,v.stage=="setup" and "hang" or "walk")
 end
 local draw={spring_festival=spring,qingming=qing,dragon_boat=dragon,qixi=qixi,mid_autumn=mid,double_ninth=ninth,winter_solstice=winter}
-function M.sample(view,light,t)
+function M.sample(view,light,t,fine)
   local d=painter()
-  draw[view.id](d,view,light,t)
+  draw[view.id](d,view,light,t,fine)
   local zoom=.73+.27*view.near
   return function(x,y)
     local u=clamp(.5+(x-.5)/zoom)

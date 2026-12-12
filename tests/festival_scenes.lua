@@ -63,3 +63,24 @@ local no_cue=vim.tbl_extend("force",{},spring_zero)
 no_cue.cue=nil
 assert(hash(close,spring_zero,midnight,.5)~=hash(close,no_cue,midnight,.5))
 print("Spring Festival: vigil, midnight fireworks, and end-of-cue boundaries passed")
+
+local detail=require("jieqi.spring_detail")
+local normal=assert(cycle.view("2027-02-06","00:20","spring_festival"))
+for _,size in ipairs({{48,18},{80,24},{144,37}}) do
+  local w,h=unpack(size)
+  local function frame(view,t)
+    return detail.frame(view,midnight,t,w,h,close.sample(view,midnight,t,true))
+  end
+  local lanterns=frame(normal,.5)
+  local fireworks=frame(spring_zero,.5)
+  assert(next(lanterns) and vim.tbl_count(fireworks)>vim.tbl_count(lanterns))
+  assert(not vim.deep_equal(fireworks,frame(spring_zero,1.3)))
+  for at,dot in pairs(fireworks) do
+    assert(at>=0 and at<w*h and dot.mask>0 and dot.mask<=255)
+    assert(vim.fn.strdisplaywidth(vim.fn.nr2char(0x2800+dot.mask))==1)
+  end
+  for at,dot in pairs(lanterns) do
+    assert(at>=0 and at<w*h and dot.ink>=4)
+  end
+end
+print("Spring details: 2x4 masks, three terminal sizes, animation and midnight-only sky sparks passed")
