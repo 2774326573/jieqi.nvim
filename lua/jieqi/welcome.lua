@@ -269,10 +269,16 @@ function M.attach(snacks)
     end
     sync_motion()
     sync_clock()
-    if active_board() then weather.refresh(redraw) end
+    if active_board() then
+      weather.refresh(redraw)
+      weather.sync_time(redraw)
+    end
   end})
   vim.api.nvim_create_autocmd("CursorHold",{group=group,callback=function()
-    if active_board() then weather.refresh(redraw) end
+    if active_board() then
+      weather.refresh(redraw)
+      weather.sync_time(redraw)
+    end
   end})
   vim.api.nvim_create_autocmd({"WinEnter","BufEnter"},{group=group,callback=function()
     vim.schedule(function() sync_motion(); sync_clock() end)
