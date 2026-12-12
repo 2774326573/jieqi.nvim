@@ -171,9 +171,9 @@ local function ground(d, top, lo)
   for i = -3, 6 do d.l(lo or 11, .49 + i * .026, top, .5 + i * .21, 1, .003) end
 end
 
-local figure=require("jieqi.scene_figure")
-local function person(d,x,y,h,coat,t,walk)
-  figure(d,x,y,h,coat,coat==19 and 18 or 15,coat==23 and 24 or 16,t,walk and "walk" or "stand")
+local path=require("jieqi.scene_path")
+local function stroll(d,t,a,b,coat,seconds,offset,action)
+  return path.actor(d,t,a,b,coat,coat==19 and 18 or 15,coat==23 and 24 or 16,seconds,offset,action)
 end
 local function street_lamp(d, x, top, bot, t)
   local glow = t and (sin(t * 2.5 + x * 11) > -.6) or true
@@ -257,8 +257,10 @@ local function christmas(d, _v, _L, t)
 
   street_lamp(d, .34, .47, .70, t)
   street_lamp(d, .67, .47, .70, t)
-  person(d, .37, .83, .21, 20, t, true)
-  person(d, .62, .81, .19, 19, t, true)
+  stroll(d,t,{.612,.762,.159},{.763,.922,.267},19,7,.35)
+  stroll(d,t,{.377,.779,.167},{.26,.973,.304},20,7,.52)
+  e(8,.896,.93,.079,.020);r(13,.832,.856,.126,.073);r(14,.885,.856,.017,.073)
+  g(15,.832,.856,.851,.825,.965,.825,.958,.856);l(14,.888,.850,.911,.832,.004)
 
   -- Gentle snowfall
   for i = 1, 34 do
@@ -319,8 +321,12 @@ local function halloween(d, _v, _L, t)
 
   street_lamp(d, .36, .45, .69, t)
   street_lamp(d, .64, .45, .69, t)
-  person(d, .44, .84, .21, 20, t, true)
-  person(d, .57, .80, .17, 19, t, true)
+  stroll(d,t,{.56,.739,.138},{.714,.893,.237},19,7,.51)
+  stroll(d,t,{.46,.781,.170},{.30,.964,.297},20,8,.43)
+  e(8,.119,.936,.084,.022);e(15,.119,.896,.077,.067)
+  e(13,.112,.886,.063,.060);e(14,.11,.875,.043,.049)
+  l(22,.122,.835,.132,.808,.008)
+  g(8,.077,.879,.101,.862,.104,.885);g(8,.14,.88,.153,.862,.169,.886)
 end
 
 local function new_year(d, _v, _L, t)
@@ -369,9 +375,9 @@ local function new_year(d, _v, _L, t)
 
   street_lamp(d, .35, .48, .70, t)
   street_lamp(d, .65, .48, .70, t)
-  person(d, .38, .82, .20, 20, t, true)
-  person(d, .51, .84, .22, 19, t, true)
-  person(d, .63, .80, .18, 23, t, true)
+  stroll(d,t,{.518,.722,.122},{.561,.824,.167},19,6,.20)
+  stroll(d,t,{.638,.785,.164},{.821,.923,.267},23,8,.28)
+  stroll(d,t,{.384,.799,.177},{.249,.966,.285},20,8,.52)
 end
 
 local function valentines(d, _v, _L, t)
@@ -417,9 +423,12 @@ local function valentines(d, _v, _L, t)
     l(17, .71 - .02 - shift, .68 + i * .022, .71 + .02 - shift, .68 + i * .022, .004)
   end
   -- Couple strolling on bridge & bank
-  person(d, .47, .51, .14, 19, t, false)
-  person(d, .53, .51, .14, 20, t, false)
-  person(d, .78, .86, .22, 20, t, true)
+  stroll(d,t,{.40,.485,.124},{.57,.485,.124},19,7,.49)
+  stroll(d,t,{.445,.485,.118},{.615,.492,.133},20,7,.49)
+  -- The front bridge railing passes in front of their legs.
+  l(22,.363,.464,.653,.471,.004)
+  for i=0,6 do local x=.365+i*.048; l(22,x,.466,x,.506,.0027) end
+  stroll(d,t,{.662,.800,.178},{.857,.967,.277},20,7,.37)
 end
 
 local function labor_day(d, _v, _L, t)
@@ -457,8 +466,12 @@ local function labor_day(d, _v, _L, t)
   l(21,.163,.743,.296,.743,.0024)
   l(21,.163,.777,.296,.777,.0024)
 
-  person(d, .46, .82, .22, 20, t, true)
-  person(d, .56, .76, .17, 19, t, true)
+  stroll(d,t,{.567,.728,.130},{.684,.856,.224},19,7,.54)
+  stroll(d,t,{.474,.765,.160},{.328,.974,.302},20,8,.46)
+  for i=1,6 do
+    local x=.046+i*.029;local y=.955-i%3*.036
+    l(23,x,y+.053,x,y,.005);e(14,x,y,.018,.016);e(15,x,y,.006,.007)
+  end
 end
 
 local scenes = {
