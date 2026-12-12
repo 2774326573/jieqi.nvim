@@ -1,4 +1,5 @@
 local path=require("jieqi.scene_path")
+local gait=require("jieqi.scene_gait")
 -- Original character-grid scenery. No third-party artwork or image files.
 local M={}
 local floor,abs,sin,pi=math.floor,math.abs,math.sin,math.pi
@@ -97,7 +98,10 @@ local function figures(view,light,t)
       if f[5]=="walk" or f[5]=="carry" then
         local x,y,h=unpack(f)
         local to={cap(x+(x<.5 and -.105 or .094)),math.min(.965,y+.142),h*(y<.82 and 1.58 or 1.20)}
-        f[1],f[2],f[3],f[6],f[7]=path.track(t,{x,y,h},to,6.0+i*.31,i*.29)
+        local from={x,y,h}
+        local k,moving
+        f[1],f[2],f[3],f[6],moving,k=path.track(t,from,to,(6.0+i*.31)/path.walk_speed,i*.29)
+        f[7]=gait.sample(from,to,k)
       end
     end
   end
@@ -105,11 +109,11 @@ local function figures(view,light,t)
   return out
 end
 local function person(x,y,f,t)
-  local cx,feet,h,robe,action,dir,moving=unpack(f)
+  local cx,feet,h,robe,action,dir,walk=unpack(f)
   local a=(x-cx)/h*(dir or 1)
   local b=(feet-y)/h
   if ell(a,b,.11,-.011,.40,.036)<1 then return 8 end
-  if abs(a)>.49 or b<0 or b>1.35 then return end
+  if abs(a)>.64 or b<-.34 or b>1.35 then return end
   if ell(a,b,-.02,.947,.13,.048)<1 then return 18 end
   if ell(a,b,.015,.854,.116,.105)<1 then
     if ell(a,b,.063,.877,.021,.020)<1 then return 18 end
@@ -120,7 +124,7 @@ local function person(x,y,f,t)
     if a>.07 and a<.35 and abs(b-(.61+(a-.07)*(reach-.60)/.28))<.078 then return robe end
     if ell(a,b,.35,reach,.087,.106)<1 then return action=="hang" and 13 or 15 end
   elseif action=="carry" then
-    local sway=(moving==1 and sin((t or 0)*7)*.064 or 0)
+    local sway=walk and walk.swing*.053 or 0
     if ell(a,b,.29+sway,.31,.098,.121)<1 then
       return ell(a,b,.27+sway,.318,.037,.079)<1 and 14 or 13
     end
@@ -131,13 +135,19 @@ local function person(x,y,f,t)
     if b<.30 or abs(a-.047)<.023 then return 15 end
     return a<-.06 and 18 or robe
   end
-  local phase=(t or 0)*7
-  local step=moving==1 and sin(phase)*.18 or 0
-  for side=-1,1,2 do
-    local lift=moving==1 and math.max(0,side*math.cos(phase))*.086 or 0
-    if b>=lift and b<=.28 and abs(a-side*(.106+step*(1-b*.75)))<.059 then
-      return b<lift+.055 and 8 or (side<0 and 18 or 19)
+  if walk then
+    for i=2,1,-1 do
+      local foot=walk.feet[i]
+      local ay=foot.y-foot.lift-foot.h*.037
+      local hy=feet-h*.28
+      local hx=cx+(i==1 and -.087 or .087)*h
+      if abs(y-ay)<foot.h*.034 and abs(x-foot.x-(dir or 1)*foot.h*.020)<foot.h*.071 then return 8 end
+      if y>=hy and y<=ay and abs(x-(hx+(foot.x-hx)*(y-hy)/math.max(.0001,ay-hy)))<h*.052 then
+        return i==1 and 18 or 19
+      end
     end
+  elseif b>=0 and b<=.26 and abs(abs(a)-.106)<.057 then
+    return b<.050 and 8 or (a<0 and 18 or 19)
   end
 end
 function M.sample(view,light,t)

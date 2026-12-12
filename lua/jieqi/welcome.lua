@@ -48,7 +48,8 @@ local function sync_motion()
   stop_motion()
   current,effect,epoch=board,next_effect,vim.uv.hrtime()
   timer=timer or assert(vim.uv.new_timer())
-  timer:start(0,250,function()
+  local cadence=board.scene and board.scene.near>0 and 125 or 250
+  timer:start(0,cadence,function()
     if queued then return end
     queued=true
     vim.schedule(function()

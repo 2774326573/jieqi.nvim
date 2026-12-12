@@ -21,9 +21,9 @@ assert(not vim.deep_equal(commands("walk",.7,1),commands("walk",.7,-1)))
 local trace={}
 local orig=path.track
 path.track=function(...)
-  local x,y,h,dir,move=orig(...)
+  local x,y,h,dir,move,k=orig(...)
   trace[#trace+1]={x,y,h}
-  return x,y,h,dir,move
+  return x,y,h,dir,move,k
 end
 local scenes={
   spring_festival="festival_close",qingming="festival_close",dragon_boat="festival_close",
@@ -49,3 +49,30 @@ for id,mod in pairs(scenes) do
 end
 path.track=orig
 print("13 festivals: true position + perspective changes. Six articulated poses and mirrored direction passed.")
+
+local gait=require("jieqi.scene_gait")
+for _,route in ipairs({
+  {{.35,.79,.23},{.24,.96,.37}},
+  {{.746,.902,.17},{.84,.965,.204}},
+  {{.62,.708,.166},{.43,.931,.295}},
+  {{.40,.485,.124},{.57,.485,.124}},
+  {{.516,.743,.154},{.459,.978,.321}},
+}) do
+  local begin,finish=unpack(route)
+  local n=gait.sample(begin,finish,0).steps
+  for i=0,n-1 do
+    local p=gait.sample(begin,finish,(i+.1)/n)
+    local q=gait.sample(begin,finish,(i+.6)/n)
+    assert(p.stance==q.stance and vim.deep_equal(p.feet[p.stance],q.feet[q.stance]))
+    assert(p.feet[p.stance].lift==0 and q.feet[3-q.stance].lift>0)
+    local left=gait.sample(begin,finish,(i+1-1e-7)/n)
+    local right=gait.sample(begin,finish,(i+1)/n)
+    for j=1,2 do
+      assert(math.abs(left.feet[j].x-right.feet[j].x)<1e-6)
+      assert(math.abs(left.feet[j].y-right.feet[j].y)<1e-6)
+    end
+    local _,_,h,_,_,k=path.track(3,begin,finish,7/path.walk_speed)
+    assert(k>.6 and h>=math.min(begin[3],finish[3]) and h<=math.max(begin[3],finish[3]))
+  end
+end
+print("Five representative paths: fixed planted foot, continuous foot handoff, and measurable body travel.")
