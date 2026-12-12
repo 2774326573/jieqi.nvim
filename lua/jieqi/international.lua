@@ -171,17 +171,10 @@ local function ground(d, top, lo)
   for i = -3, 6 do d.l(lo or 11, .49 + i * .026, top, .5 + i * .21, 1, .003) end
 end
 
-local function person(d, x, y, h, accent, t, walk)
-  local e, g, l = d.e, d.g, d.l
-  local shift = walk and (t and sin(t * 2 + x * 7) * .014 or 0) or 0
-  e(12, x, y + .008, .22 * h, .08 * h)
-  l(18, x - .08 * h, y - .28 * h, x - (.11 + shift) * h, y, .042 * h)
-  l(18, x + .07 * h, y - .28 * h, x + (.11 + shift) * h, y - .01, .040 * h)
-  g(accent, x - .12 * h, y - .70 * h, x + .08 * h, y - .72 * h, x + .15 * h, y - .23 * h, x - .15 * h, y - .24 * h)
-  e(21, x + .01 * h, y - .84 * h, .11 * h, .14 * h)
-  e(18, x - .01 * h, y - .90 * h, .11 * h, .07 * h)
+local figure=require("jieqi.scene_figure")
+local function person(d,x,y,h,coat,t,walk)
+  figure(d,x,y,h,coat,coat==19 and 18 or 15,coat==23 and 24 or 16,t,walk and "walk" or "stand")
 end
-
 local function street_lamp(d, x, top, bot, t)
   local glow = t and (sin(t * 2.5 + x * 11) > -.6) or true
   d.r(8, x - .005, top, .010, bot - top)
@@ -210,6 +203,12 @@ local function christmas(d, _v, _L, t)
   end
   r(8, .145, .58, .045, .12)
 
+  for i=1,6 do
+    local y=.403+i*.044
+    l(22,.043,y,.294,y,.0018)
+  end
+  r(22,.156,.594,.023,.088); e(14,.174,.642,.004,.007)
+
   -- Right warm-lit town facade
   r(6, .74, .34, .26, .35)
   g(7, .72, .35, .87, .22, 1.01, .35)
@@ -230,6 +229,15 @@ local function christmas(d, _v, _L, t)
     g(23, .50 - tr[2], tr[1], .50, tr[3], .50 + tr[2], tr[1])
     g(24, .50 - tr[2] * .88, tr[1] - .006, .50, tr[3] + .02, .50 + tr[2] * .88, tr[1] - .006,
       .50 + tr[2] * .76, tr[1] + .012, .50, tr[3] + .04, .50 - tr[2] * .76, tr[1] + .012)
+  end
+  for i=1,5 do
+    local y=.23+i*.076
+    local w=.018+i*.020
+    for j=-4,3 do
+      local x=.5+j*w/4
+      l(j%2==0 and 17 or 14,x,y+.015*(1-(j/4)^2),
+        x+w/4,y+.015*(1-((j+1)/4)^2),.0018)
+    end
   end
   -- Top star
   e(14, .50, .155, .020, .028); e(17, .50, .155, .011, .016)
@@ -273,6 +281,12 @@ local function halloween(d, _v, _L, t)
   g(7, -.02, .33, .14, .14, .31, .33)
   r(6, .71, .30, .30, .42)
   g(7, .69, .31, .86, .12, 1.02, .31)
+  for i=1,7 do
+    local y=.334+i*.042
+    l(22,0,y,.286,y,.0018); l(8,.718,y-.021,1,y-.021,.0018)
+  end
+  r(8,.129,.557,.053,.146);r(22,.139,.565,.033,.129)
+  r(8,.827,.547,.053,.146);r(22,.837,.555,.033,.129)
   -- Warm attic & porch windows
   for _, wx in ipairs({ .08, .18, .77, .87 }) do
     r(14, wx, .43, .048, .085)
@@ -295,6 +309,8 @@ local function halloween(d, _v, _L, t)
     r(23, cx - s * .14, cy - s * 1.15, s * .28, s * .38)
     e(13, cx, cy, s, s * .92)
     e(14, cx - s * .22, cy, s * .42, s * .82)
+    l(15,cx-s*.54,cy-s*.63,cx-s*.67,cy+s*.52,.0019)
+    l(15,cx+s*.46,cy-s*.62,cx+s*.58,cy+s*.57,.0019)
     local eye = ((i % 2 == 0) == flicker) and 17 or 14
     e(eye, cx - s * .36, cy - s * .18, s * .17, s * .20)
     e(eye, cx + s * .36, cy - s * .18, s * .17, s * .20)
@@ -333,11 +349,21 @@ local function new_year(d, _v, _L, t)
   r(5, .41, .26, .18, .44)
   g(7, .39, .27, .50, .12, .61, .27)
   r(8, .495, .07, .010, .06) -- spire
+  for i=0,8 do
+    local y=.283+i*.042
+    l(22,.411,y,.588,y,.0018)
+  end
+  l(8,.424,.268,.424,.696,.0025);l(8,.575,.268,.575,.696,.0025)
   -- Illuminated clock face
   e(8, .50, .37, .058, .088)
   e(17, .50, .37, .047, .072)
   l(8, .50, .37, .50, .315, .004)
   l(8, .50, .37, .53, .37, .0035)
+  for i=1,12 do
+    local a=i*math.pi/6
+    e(8,.50+cos(a)*.038,.37+sin(a)*.061,.003,.004)
+  end
+  e(14,.50,.37,.005,.008)
   -- Tower archway
   r(8, .455, .56, .09, .14); e(17, .50, .59, .035, .05)
 
@@ -363,6 +389,16 @@ local function valentines(d, _v, _L, t)
   g(6, .12, .62, .35, .48, .65, .48, .88, .62, .88, .68, .12, .68)
   e(4, .50, .69, .24, .13) -- arch opening over water
   g(8, .14, .58, .35, .44, .65, .44, .86, .58, .86, .60, .65, .46, .35, .46, .14, .60)
+  for i=1,12 do
+    local a=i*math.pi/13
+    l(22,.50+cos(a)*.248,.69-sin(a)*.145,
+      .50+cos(a)*.263,.69-sin(a)*.164,.0021)
+  end
+  for i=0,12 do
+    local x=.19+i*.051
+    local y=.441+math.max(0,math.abs(x-.5)-.15)*.66
+    l(22,x,y-.029,x,y+.015,.0019)
+  end
   -- Foreground riverbank promenade
   g(10, 0, .75, 1, .73, 1, 1, 0, 1)
   -- Flower stall on left bank
@@ -407,9 +443,19 @@ local function labor_day(d, _v, _L, t)
     e(23, tr[1], tr[2] - .24, tr[3], tr[3] * 1.15)
     e(14, tr[1] - tr[3] * .28, tr[2] - .28, tr[3] * .45, tr[3] * .50)
   end
+  for i=0,14 do
+    local x=(i*.173)%1
+    local y=.738+(i*.043)%.192
+    if x<.23 or x>.76 then
+      l(23,x,y+.020,x+.008,y,.002)
+      e(i%3==0 and 13 or 17,x+.008,y,.004,.006)
+    end
+  end
   -- Wooden park bench on left lawn
   r(22, .16, .74, .14, .022); r(22, .16, .775, .14, .016)
   r(8, .175, .74, .012, .08); r(8, .275, .74, .012, .08)
+  l(21,.163,.743,.296,.743,.0024)
+  l(21,.163,.777,.296,.777,.0024)
 
   person(d, .46, .82, .22, 20, t, true)
   person(d, .56, .76, .17, 19, t, true)

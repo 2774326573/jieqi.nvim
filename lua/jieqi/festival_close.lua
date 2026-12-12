@@ -3,6 +3,7 @@
 local mix=require("jieqi.lantern_street").mix
 local M={}
 local spring_detail=require("jieqi.spring_detail")
+local figure=require("jieqi.scene_figure")
 local floor,abs,sin,cos=math.floor,math.abs,math.sin,math.cos
 local function clamp(x) return math.max(0,math.min(1,x)) end
 local colors={
@@ -108,21 +109,8 @@ local function tiled(d,from,to,y)
     l(7,x,y+.034,x-.023,y+.074,.0026)
   end
 end
-local function person(d,x,y,h,accent,t,action)
-  local e,g,l=d.e,d.g,d.l
-  local shift=action=="walk" and (t and sin(t*2+x*7)*.016 or 0) or 0
-  e(12,x,y+.008,.231*h,.087*h)
-  l(18,x-.08*h,y-.28*h,x-(.11+shift)*h,y,.043*h)
-  l(18,x+.07*h,y-.28*h,x+(.112+shift)*h,y-.012,.041*h)
-  g(accent,x-.125*h,y-.70*h,x+.075*h,y-.72*h,x+.16*h,y-.23*h,x-.16*h,y-.24*h)
-  e(21,x+.01*h,y-.84*h,.112*h,.145*h)
-  e(18,x-.012*h,y-.904*h,.111*h,.071*h)
-  if action=="hang" then
-    l(accent,x+.075*h,y-.67*h,x+.29*h,y-.94*h,.038*h)
-    e(21,x+.292*h,y-.949*h,.048*h,.051*h)
-  else
-    l(accent,x+.086*h,y-.64*h,x+.205*h,y-.45*h,.043*h)
-  end
+local function person(d,x,y,h,coat,t,pose)
+  figure(d,x,y,h,coat,coat==19 and 18 or 15,coat==23 and 24 or 16,t,pose)
 end
 local function ground(d,top,lo)
   d.g(10,0,top,1,top-.025,1,1,0,1)
@@ -213,55 +201,6 @@ local function spring_gateway(d,v)
   r(11,.328,.704,.351,.008);r(4,.323,.712,.361,.013)
 end
 
-local function spring_figure(d,x,y,h,coat,accent,face,t,pose)
-  local l,g,e=d.l,d.g,d.e
-  local s=h*.59
-  local function p(a,b) return x+a*s,y-b*h end
-  local function line(c,a,b,f,j,w)
-    local ax,ay=p(a,b)
-    local bx,by=p(f,j)
-    l(c,ax,ay,bx,by,w*s)
-  end
-  local function oval(c,a,b,rx,ry)
-    local ax,ay=p(a,b);e(c,ax,ay,rx*s,ry*h)
-  end
-  local function shape(c,...)
-    local points={...}
-    for i=1,#points,2 do points[i],points[i+1]=p(points[i],points[i+1]) end
-    g(c,unpack(points))
-  end
-  local stride=pose=="hang" and 0 or sin((t or .35)*3+x*4)*.078
-  oval(12,.10,-.014,.38,.035)
-  line(18,-.16,.39,-.24-stride,.055,.092)
-  line(19,.14,.39,.23+stride,.046,.096)
-  line(8,-.31-stride,.040,-.10-stride,.040,.060)
-  line(8,.14+stride,.035,.38+stride,.035,.059)
-  shape(accent,-.22,.756,.20,.745,.32,.427,.21,.313,-.26,.33,-.31,.46)
-  shape(coat,-.17,.737,.156,.716,.25,.408,.10,.347,-.23,.375,-.25,.48)
-  line(accent,-.19,.401,.18,.365,.025)
-  line(accent,.058,.675,.077,.414,.023)
-  oval(11,.108,.56,.017,.015);oval(11,.119,.48,.017,.015)
-  if pose=="hang" then
-    line(accent,.176,.68,.42,.735,.074)
-    line(coat,.42,.73,.51,.924,.066)
-    oval(21,.51,.949,.064,.040)
-    line(accent,-.20,.68,-.29,.482,.066)
-    oval(21,-.28,.467,.062,.035)
-  else
-    line(accent,-.20,.69,-.36+stride,.46,.068)
-    line(coat,.185,.68,.365-stride,.49,.070)
-    oval(21,.37-stride,.465,.061,.034)
-  end
-  oval(face,.017,.797,.201,.065)
-  oval(21,.018,.854,.172,.106)
-  oval(8,-.036,.923,.181,.082)
-  shape(18,-.204,.908,-.163,.986,.088,1.008,.157,.934,.050,.911)
-  oval(21,.117,.856,.079,.059)
-  oval(18,.148,.878,.034,.021)
-  line(face,-.16,.768,.18,.751,.045)
-  shape(face,.08,.754,.17,.749,.256,.613,.147,.622)
-end
-
 local function spring(d,v,L,t,fine)
   base(d); ground(d,.67)
   local r,e,g,l=d.r,d.e,d.g,d.l
@@ -293,9 +232,9 @@ local function spring(d,v,L,t,fine)
     r(22,x-.054,.712,.111,.126);e(11,x,.714,.052,.032)
     e(23,x,.672,.060,.052);e(13,x+.020,.655,.029,.032)
   end
-  spring_figure(d,.394,.851,.370,20,15,13,t,v.stage=="setup" and "hang" or "walk")
-  if v.near>.66 then spring_figure(d,.606,.832,.332,19,18,16,t,"walk") end
-  if v.stage=="festival" then spring_figure(d,.487,.804,.212,20,15,14,t,"walk") end
+  figure(d,.394,.851,.370,20,15,13,t,v.stage=="setup" and "hang" or "walk")
+  if v.near>.66 then figure(d,.606,.832,.332,19,18,16,t,"walk") end
+  if v.stage=="festival" then figure(d,.487,.804,.212,20,15,14,t,"walk") end
   if v.cue=="vigil" or v.cue=="midnight" then
     for i=1,12 do
       local xx=.702+(i%3)*.014; local y=.72+.011*i
@@ -329,7 +268,15 @@ local function qing(d,v,L,t)
   local uy=.583
   g(8,ux-.128,uy+.032,ux-.080,uy-.038,ux-.025,uy-.075,ux+.038,uy-.074,ux+.097,uy-.037,ux+.123,uy+.032)
   g(13,ux-.114,uy+.010,ux-.062,uy-.050,ux+.012,uy-.075,ux+.077,uy-.042,ux+.108,uy+.014)
+  for i=-2,2 do
+    l(8,ux,uy-.072,ux+i*.047,uy+.012-abs(i)*.012,.0017)
+    e(24,ux+i*.048,uy+.021-abs(i)*.011,.004,.006)
+  end
   l(11,ux,uy-.071,ux+.017,uy+.124,.0038)
+  for i=1,6 do
+    local x=.025+i*.051
+    r(8,x,.606,.029,.012); r(6,x+.003,.609,.023,.005)
+  end
   if v.stage=="festival" then person(d,.67,.689,.128,23,t,"walk") end
   if v.stage~="depart" then
     for i=1,38 do
@@ -356,6 +303,11 @@ local function dragon(d,v,L,t)
   g(8,x(.245),.683,x(.78),.692,x(.91),.642,x(.798),.810,x(.352),.807)
   g(13,x(.278),.699,x(.77),.71,x(.875),.681,x(.782),.785,x(.354),.782)
   l(14,x(.32),.72,x(.80),.731,.010)
+  for i=0,16 do
+    local u=x(.36+i*.025)
+    l(15,u,.745,u+.013,.773,.0028)
+    l(14,u+.013,.773,u+.025,.745,.0028)
+  end
   for i=1,5 do
     local px=x(.37+i*.066)
     person(d,px,.731,.136,i%2==0 and 20 or 19,t,"row")
@@ -366,6 +318,9 @@ local function dragon(d,v,L,t)
   g(15,x(.792),.742,x(.821),.632,x(.84),.554,x(.900),.562,x(.913),.607,x(.962),.602,x(.956),.648,x(.895),.658,x(.881),.724)
   g(14,x(.827),.687,x(.854),.584,x(.893),.590,x(.916),.623,x(.947),.617,x(.930),.643,x(.883),.641,x(.857),.69)
   e(18,x(.888),.610,.012,.021);e(17,x(.884),.603,.004,.007)
+  l(15,x(.906),.638,x(.956),.625,.003)
+  e(18,x(.939),.624,.005,.006)
+  l(11,x(.949),.632,x(.979),.649,.002)
   l(13,x(.850),.575,x(.808),.529,.007);l(13,x(.875),.574,x(.894),.522,.007)
   for i=1,8 do
     local u=x(.38+i*.065); l(24,u,.821+sin(i)*.017,u+.024,.818+sin(i)*.016,.003)
@@ -379,7 +334,12 @@ local function timber_window(d,a,b,y,z)
   for i=1,4 do
     local xx=a+i*(b-a)/5; r(7,xx,y,.009,z-y)
   end
-  for i=1,2 do l(7,a,y+(z-y)*i/3,b,y+(z-y)*i/3,.010) end
+  for i=1,2 do
+    local yy=y+(z-y)*i/3
+    l(7,a,yy,b,yy,.010)
+    l(16,a+.025,yy-.008,b-.025,yy-.008,.0022)
+  end
+  l(16,a+.018,z-.021,b-.018,z-.021,.0045)
 end
 local function table_top(d,x,y,w)
   d.g(7,x,y,x+w,y-.035,x+w+.042,y+.120,x-.05,y+.147)
@@ -401,12 +361,17 @@ local function qixi(d,v,L,t)
   g(13,.376,.746,.566,.712,.620,.822,.34,.853)
   for i=1,12 do l(i%2==0 and 14 or 24,.36,.768,.599,.727+i*.007,.0026) end
   e(15,.554,.761,.061,.024);e(11,.553,.753,.055,.021)
+  e(13,.553,.753,.040,.013)
+  for i=1,6 do
+    local a=i*math.pi/3
+    e(24,.553+cos(a)*.018,.752+sin(a)*.008,.004,.0045)
+  end
   local q=(t and sin(t*1.4) or 0)*.025
   l(17,.46,.77,.62+q,.66,.003)
   e(14,.644,.697,.043,.032); e(8,.64,.695,.021,.013);l(15,.642,.688,.641,.648,.003)
   g(22,.645,.682,.615,.463,.72,.431,.705,.692)
   l(24,.631,.511,.714,.495,.003);l(24,.634,.569,.712,.558,.003);l(24,.642,.620,.704,.615,.003)
-  person(d,.31,.907,.30,23,t,v.stage=="festival" and "hang" or "walk")
+  person(d,.255,.961,.30,23,t,v.stage=="festival" and "hang" or "walk")
   if v.stage=="festival" then person(d,.83,.874,.25,19,t,"walk") end
 end
 local function mid(d,v,L,t)
@@ -424,11 +389,15 @@ local function mid(d,v,L,t)
     table_top(d,.33,.698,.35);e(17,.5,.748,.098,.046);e(11,.50,.742,.083,.036)
     for i=1,3 do
       local x=.45+(.048*i);e(15,x,.742,.022,.019);e(14,x,.736,.021,.015)
-      l(16,x-.011,.730,x+.009,.741,.002)
+      for j=0,5 do
+        local a=j*math.pi/3
+        e(16,x+.012*cos(a),.737+.008*sin(a),.0032,.004)
+      end
+      e(17,x,.737,.004,.004)
     end
     for _,x in ipairs({.370,.636}) do e(17,x,.792,.033,.021);e(13,x,.789,.022,.012) end
   end
-  person(d,.25,.94,.29,20,t,v.stage=="setup" and "hang" or "walk")
+  person(d,.173,.946,.29,20,t,v.stage=="setup" and "hang" or "walk")
   if v.stage=="festival" then person(d,.78,.924,.25,19,t,"walk");person(d,.69,.929,.18,23,t,"walk") end
 end
 local function ninth(d,v,L,t)
@@ -443,6 +412,10 @@ local function ninth(d,v,L,t)
   tiled(d,.47,.97,.20)
   for _,x in ipairs({.52,.69,.91}) do r(22,x,.297,.026,.299);r(8,x,.299,.007,.298) end
   l(8,.497,.53,.945,.513,.010); l(22,.50,.496,.948,.476,.008)
+  for _,x in ipairs({.52,.69,.91}) do
+    r(8,x-.012,.301,.050,.021);r(16,x-.007,.296,.040,.009)
+    l(15,x+.007,.331,x+.007,.470,.0024)
+  end
   for i=1,8 do r(7,.52+i*.047,.488,.005,.05) end
   l(22,0,.78,.41,.57,.016);l(8,0,.844,.41,.617,.010)
   for i=0,5 do l(22,.067*i,.79-i*.033,.067*i,.99-i*.063,.005) end
@@ -450,7 +423,12 @@ local function ninth(d,v,L,t)
     local x=.08+(i*.263)% .19;local y=.75+(i*.173)% .19
     if i>10 then x=x+.65;y=y-.03 end
     local bob=t and .006*sin(t+i) or 0
-    l(23,x,y+.051,x+bob,y,.004); e(13,x+bob,y,.022,.024);e(14,x+bob-.003,y-.006,.016,.017);e(16,x+bob,y,.006,.009)
+    l(23,x,y+.051,x+bob,y,.004); e(13,x+bob,y,.022,.024)
+    for j=0,5 do
+      local a=j*math.pi/3
+      e(14,x+bob+cos(a)*.012,y+sin(a)*.014,.005,.006)
+    end
+    e(16,x+bob,y,.006,.008)
   end
   person(d,.41,.88,.25,20,t,"walk"); l(22,.454,.768,.467,.884,.003)
   if v.stage~="approach" then person(d,.54,.797,.19,19,t,"walk") end
@@ -467,11 +445,18 @@ local function winter(d,v,L,t)
   r(8,0,.785,1,.215);r(10,0,.865,1,.135)
   g(22,.0,.56,.35,.51,.52,.78,.0,.90);g(16,0,.558,.36,.52,.52,.74,0,.84)
   r(8,.044,.65,.28,.151);e(7,.198,.648,.145,.045);e(8,.200,.633,.121,.043)
+  r(22,.073,.684,.212,.052);r(8,.118,.692,.121,.037)
+  l(16,.085,.747,.27,.747,.0034)
+  for i=1,4 do r(15,.124+i*.020,.703,.012,.014+(i%2)*.006) end
   e(13,.198,.624,.071,.025)
   if L.daylight<.8 then e(14,.201,.620,.037,.020) end
   table_top(d,.35,.712,.58)
   e(8,.67,.811,.172,.079);e(17,.67,.786,.155,.069)
   e(11,.67,.780,.133,.049);e(16,.67,.783,.114,.038)
+  for i=0,6 do
+    local x=.570+i*.032
+    l(19,x,.831,x+.008,.843,.0025)
+  end
   for i=1,8 do
     local x=.615+.037*cos(i*2)+.013*(i%4);local y=.775+.018*sin(i*1.9)
     e(17,x,y,.014,.013)
@@ -484,7 +469,7 @@ local function winter(d,v,L,t)
     end
   end
   l(22,.781,.845,.964,.697,.006);l(22,.810,.863,.978,.733,.006)
-  person(d,.275,.828,.311,20,t,v.stage=="setup" and "hang" or "walk")
+  person(d,.409,.931,.295,20,t,v.stage=="setup" and "hang" or "walk")
 end
 local draw={spring_festival=spring,qingming=qing,dragon_boat=dragon,qixi=qixi,mid_autumn=mid,double_ninth=ninth,winter_solstice=winter}
 function M.sample(view,light,t,fine)

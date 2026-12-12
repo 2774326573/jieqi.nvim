@@ -80,6 +80,7 @@ local function figures(view,light,t)
       {.40,.76,.086,19,"walk"},{.445,.65,.048,23,"walk"},
       {.55,.65,.052,19,"walk"},{.62,.79,.105,20,"carry"},
       {.69,.69,.067,23,"walk"},{.31,.80,.110,19,"walk"},
+      {.746,.902,.170,20,"carry"},
     }
     if light.daylight>.55 or view.day<.29 or view.day>.93 then
       table.remove(out,2); table.remove(out,3)
@@ -103,16 +104,29 @@ local function person(x,y,f,t)
   local a=(x-cx)/h
   local b=(feet-y)/h
   if abs(a)>.42 or b<0 or b>1.35 then return end
-  if ell(a,b,0,.86,.12,.122)<1 then return b>.89 and 18 or 21 end
-  if b>.25 and b<.74 and abs(a)<(.24-b*.18) then return a<-.05 and 18 or robe end
-  if b<=.25 and abs(a-(a>0 and .092 or -.102))<.060 then return 18 end
+  if ell(a,b,-.02,.947,.13,.048)<1 then return 18 end
+  if ell(a,b,.015,.854,.116,.105)<1 then
+    if ell(a,b,.063,.877,.021,.020)<1 then return 18 end
+    return b>.91 and 18 or 21
+  end
   if action=="hang" or action=="lower" then
     local reach=action=="hang" and (t and (.94+.06*sin(t*2)) or 1) or .83
     if a>.07 and a<.35 and abs(b-(.61+(a-.07)*(reach-.60)/.28))<.078 then return robe end
     if ell(a,b,.35,reach,.087,.106)<1 then return action=="hang" and 13 or 15 end
   elseif action=="carry" then
-    if a>.06 and a<.36 and abs(b-(.61-a*.66))<.082 then return robe end
-    if ell(a,b,.29,.32,.123,.168)<1 then return 13 end
+    if ell(a,b,.29,.31,.098,.121)<1 then
+      return ell(a,b,.27,.318,.037,.079)<1 and 14 or 13
+    end
+    if a>.06 and a<.36 and abs(b-(.61-a*.66))<.068 then return robe end
+  end
+  if b>.70 and b<.77 and abs(a)<.142 then return 16 end
+  if b>.25 and b<.74 and abs(a)<(.247-b*.16) then
+    if b<.30 or abs(a-.047)<.023 then return 15 end
+    return a<-.06 and 18 or robe
+  end
+  local step=t and action=="walk" and sin(t*3+cx*9)*.067 or 0
+  if b<=.26 and abs(a-(a>0 and .10+step or -.104-step))<.057 then
+    return b<.050 and 8 or (a<0 and 18 or 19)
   end
 end
 function M.sample(view,light,t)
@@ -142,6 +156,10 @@ function M.sample(view,light,t)
           if z<.058 then col=8
           elseif z>.15 and z<.78 and y<.468 then
             col=(floor(x*129)%4==0 or floor(y*86)%4==0) and 16 or ((z<.60 and glow>.18) and 17 or 7)
+          end
+          if (col==5 or col==6) and y>.374 then
+            local row=floor((y-eave)*43)
+            if (y-eave)*43%1<.083 or (x*37+row*.53)%1<.061 then col=22 end
           end
           if y>.467 and y<.482 then col=22 end
         end
@@ -186,7 +204,8 @@ function M.sample(view,light,t)
           if e<.30 and ((x-cx)/rx+.9)*4.8%1>.19 then col=14 end
         end
         if abs(x-cx)<rx*.53 and (abs(y-(cy-ry*.91))<.008 or abs(y-(cy+ry*.90))<.008) then col=16 end
-        if abs(x-cx)<rx*.29 and y>cy+ry and y<cy+ry+.036 then col=14 end
+        if y>cy+ry and y<cy+ry+.035 and abs(x-cx)<rx*.33 and
+           ((x-cx)/rx*9.2+.5)%1<.49 then col=14 end
       end
     end
     -- Lamps on preparation tables / crates once they have come down.
