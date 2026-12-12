@@ -9,6 +9,7 @@ local palettes = {
 }
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
 local cycle=require("jieqi.festival_cycle")
+local international=require("jieqi.international")
 local namespace = vim.api.nvim_create_namespace("jieqi-welcome")
 local painted, boards = {}, {}
 local timer, current, effect, epoch, queued
@@ -18,6 +19,10 @@ local focused = true
 local function allowed_motion()
   local g=vim.g.jieqi_welcome_motion
   return g~=false and g~=0 and vim.env.NVIM_JIEQI_MOTION~="0"
+end
+local function allowed_international()
+  local g=vim.g.jieqi_international
+  return g~=false and g~=0
 end
 
 local function stop_motion()
@@ -53,7 +58,7 @@ local function sync_motion()
         return
       end
       local t=(vim.uv.hrtime()-epoch)/1e9
-      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t,weather.light(current.season),current.scene)
+      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t,weather.light(current.season),current.scene,current.international)
     end)
   end)
 end
@@ -189,14 +194,20 @@ function M.sections()
       if not wide then
         for _, line in ipairs(weather.lines()) do head[#head+1]=line end
       end
+      local intl_day=allowed_international() and international.match(c.date) or nil
+      local has_trad_scene=c.festival~=nil or (scene~=nil and (scene.near or 0)>0)
+      boards[dashboard.buf].international=(not has_trad_scene and intl_day) and intl_day.id or nil
       if c.festival then
         local fest=require("jieqi.palette").themes[c.festival]
-        head[#head+1]=fest[1]
-      end
-      if scene and scene.cue then
-        head[#head+1]=scene.cue=="midnight" and "跨年烟花 · 开门爆竹" or "除夕守岁"
-      elseif scene and not c.festival then
-        head[#head+1]=cycle.title(scene)
+        head[#head+1]=fest[1]..(intl_day and (" · "..intl_day.name) or "")
+      elseif scene and scene.cue then
+        local cue_title=scene.cue=="midnight" and "跨年烟花 · 开门爆竹" or "除夕守岁"
+        head[#head+1]=cue_title..(intl_day and (" · "..intl_day.name) or "")
+      elseif scene then
+        local stitle=cycle.title(scene)
+        if stitle then head[#head+1]=stitle..(intl_day and (" · "..intl_day.name) or "") end
+      elseif intl_day then
+        head[#head+1]=intl_day.label
       end
       local names={}
       for i=1,math.min(#c.events,2) do names[#names+1]=vim.fn.strcharpart(c.events[i].name,0,16) end
@@ -242,6 +253,9 @@ function M.attach(snacks)
     vim.g.jieqi_welcome_motion=saved.motion and 1 or 0
   end
   if saved and saved.shichen==true and vim.g.jieqi_shichen==nil then vim.g.jieqi_shichen=1 end
+  if saved and type(saved.international)=="boolean" and vim.g.jieqi_international==nil then
+    vim.g.jieqi_international=saved.international and 1 or 0
+  end
   weather.commands(redraw)
   vim.api.nvim_create_user_command("JieqiSettings",function()
     require("jieqi.settings").open({
@@ -249,6 +263,11 @@ function M.attach(snacks)
       shichen=function() return vim.g.jieqi_shichen==1 end,
       set_shichen=function(value)
         vim.g.jieqi_shichen=value and 1 or 0
+        redraw()
+      end,
+      international=allowed_international,
+      set_international=function(value)
+        vim.g.jieqi_international=value and 1 or 0
         redraw()
       end,
       set_motion=function(enabled)
@@ -276,7 +295,7 @@ function M.attach(snacks)
     for buf,board in pairs(boards) do
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
         and vim.api.nvim_win_get_buf(board.view.win)==buf then
-        require("jieqi.canvas").draw(board.view,board.season,namespace,board.festival,nil,weather.light(board.season),board.scene)
+        require("jieqi.canvas").draw(board.view,board.season,namespace,board.festival,nil,weather.light(board.season),board.scene,board.international)
       end
     end
     sync_motion()
