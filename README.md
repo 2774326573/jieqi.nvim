@@ -7,45 +7,19 @@
 - **清单页签**：重要事项置顶，任务、待办、已完成分开。任务只保存在这台机器的 `stdpath("state")/jieqi/tasks.json`。不联网、不同步、不读系统日历。暂不支持同时在多个 Neovim 实例编辑同一个清单，内容冲突时请先刷新。
 - **写代码时的浮窗**：当天第一次进入编辑区时提示节日、纪念日、重要事项以及未完成数。普通模式才弹出，不抢焦点，数秒后关闭；不替代、也不拦截 LSP 诊断、终端或其他通知。每个 Neovim 进程每天最多自动弹出一次；无内容不弹出。可关闭重要事项正文，只显示数量。
 
-## 独立演示：基础欢迎页
+## 用 lazy.nvim 安装
 
-解压后，从 PowerShell 或其他终端运行（把路径换成你解压的位置）：
+已使用 [2774326573/nvim](https://github.com/2774326573/nvim) 的用户可直接执行 `:Lazy install`，配置中已包含节序和 Snacks，无需再添加下方代码。
 
-```powershell
-$env:JIEQI_DEMO_DATE = "2026-12-22"
-nvim -u "D:/plugins/jieqi.nvim/demo-init.lua" -i NONE
-Remove-Item Env:JIEQI_DEMO_DATE
-```
+自行配置时，先确认本机 Git 有权读取 `2774326573/jieqi.nvim` 私有仓库，然后按以下步骤安装。
 
-独立演示显示基础欢迎页，不是下方的 Snacks 全屏版。冬至演示不改变系统时间。试写代码提醒可以用同一条命令加一个文件路径。演示和正式插件读取同一 Neovim 状态目录；若你在演示中添加任务，之后仍会看到它。
+1. 从下面两种配置中选一种。LazyVim 用户将代码保存到 Neovim 配置目录的 `lua/plugins/jieqi.lua`。直接使用 lazy.nvim 时，将返回的插件列表加入现有的 `spec`。
+2. 重启 Neovim。lazy.nvim 默认自动安装缺失的插件。关闭了自动安装时，执行 `:Lazy install`，等安装完成后重启。
+3. 运行 `:JieqiList` 检查清单能否打开。运行 `:JieqiWelcome` 查看欢迎页。
 
-## 正式启用
+### Snacks 全屏版
 
-放到 `init.lua` 末尾，或同等的插件配置文件。若已经用了 Alpha、Snacks dashboard 或其他启动页，先关掉旧启动页模块；节序不会强行覆盖其他插件已打开的缓冲区。
-
-```lua
-vim.opt.rtp:prepend("D:/plugins/jieqi.nvim")
-vim.opt.termguicolors = true
-require("jieqi").setup({
-  welcome = true,
-  reminders = true,
-  timezone = "china",             -- "local" 则按电脑本地日期判定
-  default_theme = "jieqi-night",  -- 想用浅色可改 "jieqi-paper"
-  show_important_titles = true,   -- false 只显示重要事项的数量
-  events = {
-    -- 例子：换成你自己的日期和称呼。三种日期只填一个：
-    -- { name = "家人生日", date = "05-20", art = { "  ╭──╮", "  │心│", "  ╰──╯" } },
-    -- { name = "亲友生日", lunar = "08-12", theme = "paper" },
-    -- { name = "一次性纪念日", on = "2027-10-03" },
-  },
-})
-```
-
-亲友事件都由你自己填写。农历闰月默认不重复提醒，可设 `include_leap = true`。生日默认只出提示；加入 `theme = "paper"` 等主题名才在当日换色。若与传统节日重合，保留传统节日配色，两种事件都显示。要长期存放真实个人日期，不建议把这段配置提交到公开 GitHub。
-
-## 用 lazy.nvim 加载 Snacks 全屏版
-
-使用 LazyVim 时，将下面的配置放进 `lua/plugins/jieqi.lua`，无需手动修改运行时路径或重复调用 `setup`。首次安装需有仓库读取权限。已有 Snacks 配置时保留原来的设置，确保 Dashboard 已启用，并关闭其他启动页。
+推荐给 LazyVim 用户。已有 Snacks 配置时，请保留原有设置并启用 Dashboard，同时关闭其他启动页。
 
 ```lua
 return {
@@ -68,6 +42,35 @@ return {
 ```
 
 空启动时，节序在 `VimEnter` 加载，赶在 Snacks 的 `UIEnter` 之前设置欢迎页。带文件启动时，节序等到 `VeryLazy` 再启用提醒。提前执行 `:JieqiList` 等命令也会触发加载。只想手动调用时可删除 `event` 行，欢迎页和提醒将不再自动启动。
+
+### 基础版
+
+只依赖 lazy.nvim 和 Neovim 0.10+，适合不使用 Snacks 的配置。请关闭其他启动页。若想保留编辑器原有配色，在 `opts` 中设置 `editor_themes = false`。
+
+```lua
+return {
+  {
+    "2774326573/jieqi.nvim",
+    lazy = true,
+    event = vim.fn.argc(-1) == 0 and "VimEnter" or "VeryLazy",
+    cmd = { "JieqiWelcome", "JieqiList", "JieqiInfo", "JieqiDate", "JieqiTheme" },
+    opts = {
+      welcome = true,
+      reminders = true,
+      timezone = "china",             -- "local" 则按电脑本地日期判定
+      default_theme = "jieqi-night",  -- 想用浅色可改 "jieqi-paper"
+      show_important_titles = true,   -- false 只显示重要事项的数量
+      events = {
+        -- { name = "家人生日", date = "05-20", art = { "  ╭──╮", "  │心│", "  ╰──╯" } },
+        -- { name = "亲友生日", lunar = "08-12", theme = "paper" },
+        -- { name = "一次性纪念日", on = "2027-10-03" },
+      },
+    },
+  },
+}
+```
+
+亲友事件都由你自己填写。农历闰月默认不重复提醒，可设 `include_leap = true`。生日默认只出提示；加入 `theme = "paper"` 等主题名才在当日换色。若与传统节日重合，保留传统节日配色，两种事件都显示。要长期存放真实个人日期，不建议把这段配置提交到公开 GitHub。
 
 ## 全屏欢迎页：Snacks Dashboard
 
@@ -110,6 +113,24 @@ return {
 | `r` / `q` | 刷新 / 关闭当前节序页面 |
 
 手动执行其他 `:colorscheme` 也会暂时停止自动换色。只想要配色、不用欢迎页、清单或定时功能，可以不调用 `setup`，只添加运行时路径并运行 `:colorscheme jieqi-mid-autumn`。
+
+## 独立演示：基础欢迎页
+
+如需预览指定日期，在已安装节序的 Neovim 中执行以下命令，复制输出的演示文件路径。
+
+```vim
+:lua print(require("lazy.core.config").plugins["jieqi.nvim"].dir .. "/demo-init.lua")
+```
+
+退出 Neovim，在 PowerShell 中运行以下命令，将示例路径换成刚才的输出。
+
+```powershell
+$env:JIEQI_DEMO_DATE = "2026-12-22"
+nvim -u "D:/plugins/jieqi.nvim/demo-init.lua" -i NONE
+Remove-Item Env:JIEQI_DEMO_DATE
+```
+
+独立演示显示基础欢迎页，不是下方的 Snacks 全屏版。冬至演示不改变系统时间。试写代码提醒可以用同一条命令加一个文件路径。演示和正式插件读取同一 Neovim 状态目录；若你在演示中添加任务，之后仍会看到它。
 
 ## 日历数据及验证
 
