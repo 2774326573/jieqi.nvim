@@ -43,7 +43,31 @@ require("jieqi").setup({
 
 亲友事件都由你自己填写。农历闰月默认不重复提醒，可设 `include_leap = true`。生日默认只出提示；加入 `theme = "paper"` 等主题名才在当日换色。若与传统节日重合，保留传统节日配色，两种事件都显示。要长期存放真实个人日期，不建议把这段配置提交到公开 GitHub。
 
-用 lazy.nvim 时，用本地 `dir = "D:/plugins/jieqi.nvim"`、`lazy = false`，在 `config` 里调用 `setup`；不用另加运行时路径。
+## 用 lazy.nvim 加载 Snacks 全屏版
+
+使用 LazyVim 时，将下面的配置放进 `lua/plugins/jieqi.lua`，无需手动修改运行时路径或重复调用 `setup`。首次安装需有仓库读取权限。已有 Snacks 配置时保留原来的设置，确保 Dashboard 已启用，并关闭其他启动页。
+
+```lua
+return {
+  { "folke/snacks.nvim", lazy = false, priority = 1000, opts = { dashboard = { enabled = true } } },
+  {
+    "2774326573/jieqi.nvim",
+    lazy = true,
+    event = vim.fn.argc(-1) == 0 and "VimEnter" or "VeryLazy",
+    cmd = {
+      "JieqiWelcome", "JieqiList", "JieqiInfo", "JieqiDate", "JieqiSettings",
+      "JieqiCalendar", "JieqiArt", "JieqiMotion", "JieqiWeather", "JieqiWeatherCity",
+    },
+    dependencies = { "folke/snacks.nvim" },
+    config = function()
+      require("jieqi").setup({ welcome = false, editor_themes = false })
+      require("jieqi.welcome").attach(require("snacks"))
+    end,
+  },
+}
+```
+
+空启动时，节序在 `VimEnter` 加载，赶在 Snacks 的 `UIEnter` 之前设置欢迎页。带文件启动时，节序等到 `VeryLazy` 再启用提醒。提前执行 `:JieqiList` 等命令也会触发加载。只想手动调用时可删除 `event` 行，欢迎页和提醒将不再自动启动。
 
 ## 全屏欢迎页：Snacks Dashboard
 

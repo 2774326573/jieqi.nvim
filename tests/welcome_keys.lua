@@ -1,4 +1,6 @@
 local sections=require("jieqi.welcome").sections()
+assert(not package.loaded["jieqi.festival_cycle"], "creating sections loaded festival scenes")
+assert(not package.loaded["jieqi.international"], "creating sections loaded international scenes")
 local run=function() end
 local preset={
   {key="f",desc="查找文件",action=run,enabled=true},

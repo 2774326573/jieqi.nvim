@@ -8,8 +8,6 @@ local palettes = {
   winter = {name="雪花纷纷", bg="#19232E", fg="#E7EDF4", muted="#A7B9CE", accent="#CFDFEF"},
 }
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
-local cycle=require("jieqi.festival_cycle")
-local international=require("jieqi.international")
 local namespace = vim.api.nvim_create_namespace("jieqi-welcome")
 local painted, boards = {}, {}
 local timer, current, effect, epoch, queued
@@ -172,6 +170,8 @@ end
 function M.sections()
   return {
     function(dashboard)
+      -- File sessions can register commands without loading dashboard scenes.
+      local cycle=require("jieqi.festival_cycle")
       local c=require("jieqi").context()
       local season,style=M.season(c.date)
       boards[dashboard.buf]={ view=dashboard, season=season, festival=c.festival }
@@ -195,7 +195,8 @@ function M.sections()
       if not wide then
         for _, line in ipairs(weather.lines()) do head[#head+1]=line end
       end
-      local intl_day=allowed_international() and international.match(c.date) or nil
+      local international=allowed_international() and require("jieqi.international")
+      local intl_day=international and international.match(c.date) or nil
       local has_trad_scene=c.festival~=nil or (scene~=nil and (scene.near or 0)>0)
       if not has_trad_scene and intl_day then
         boards[dashboard.buf].scene=international.view(c.date,calendar_t)
