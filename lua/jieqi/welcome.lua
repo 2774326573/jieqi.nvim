@@ -167,6 +167,48 @@ local function menu_sections(dashboard)
   return {presets,tools}
 end
 
+local function task_sections(dashboard)
+  local tasks = require("jieqi.tasks")
+  tasks.define_highlights()
+  local summary = tasks.summary()
+  if not summary or summary.count == 0 or not summary.items or #summary.items == 0 then
+    return {}
+  end
+  local pane = is_wide(dashboard) and 2 or nil
+  local rows = {
+    {
+      text = { { ("任务 / 待办（%d 项未完成）"):format(summary.count), hl = "title" } },
+      align = "center",
+      padding = 1,
+      pane = pane,
+    },
+  }
+  local limit = math.min(6, #summary.items)
+  for i = 1, limit do
+    local entry = summary.items[i]
+    local prefix = entry.important and "★ " or "· "
+    local text = vim.fn.strcharpart(entry.text, 0, 28)
+    if vim.fn.strchars(entry.text) > 28 then text = text .. "…" end
+    local suffix = entry.timer and ("  [" .. entry.timer.label .. "]") or ""
+    rows[#rows + 1] = {
+      text = { { prefix .. text .. suffix, hl = entry.timer and entry.timer.hl or "desc" } },
+      align = "center",
+      action = ":JieqiList",
+      pane = pane,
+    }
+  end
+  if #summary.items > limit then
+    rows[#rows + 1] = {
+      text = { { ("……另有 %d 项（按 t 打开清单）"):format(#summary.items - limit), hl = "footer" } },
+      align = "center",
+      action = ":JieqiList",
+      pane = pane,
+    }
+  end
+  rows[#rows].padding = 1
+  return rows
+end
+
 function M.sections()
   return {
     function(dashboard)
@@ -229,6 +271,7 @@ function M.sections()
       return {header=table.concat(head,"\n"),padding=2}
     end,
     menu_sections,
+    task_sections,
     {section="startup",enabled=function() return pcall(require,"lazy.stats") end},
   }
 end
@@ -239,6 +282,7 @@ function M.attach(snacks)
   local function redraw()
     if active_board() then snacks.dashboard.update() end
   end
+  M.refresh_dashboard = redraw
   local function stop_clock()
     if clock_timer and not clock_timer:is_closing() then clock_timer:stop() end
   end

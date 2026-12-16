@@ -1,141 +1,180 @@
 local M = {}
-local dates,palette,tasks = require("jieqi.dates"),require("jieqi.palette"),require("jieqi.tasks")
+local dates, palette, tasks = require("jieqi.dates"), require("jieqi.palette"), require("jieqi.tasks")
 local ui = {}
-local ns=vim.api.nvim_create_namespace("jieqi-list")
-local function notify(err) vim.notify(tostring(err),vim.log.levels.WARN,{title="节序"}) end
+local ns = vim.api.nvim_create_namespace("jieqi-list")
+local function notify(err) vim.notify(tostring(err), vim.log.levels.WARN, { title = "节序" }) end
+
+local function refresh_views()
+  M.redraw()
+  if package.loaded["jieqi.welcome"] then
+    local ok, welcome = pcall(require, "jieqi.welcome")
+    if ok and welcome.refresh_dashboard then welcome.refresh_dashboard() end
+  end
+end
+
+local function format_item_line(item, now)
+  local timer = tasks.timer_info(item, now)
+  local mark = item.done and "x" or " "
+  local suffix = timer and ("  [" .. timer.label .. "]") or ""
+  local hl = item.done and "JieqiMuted" or (timer and timer.hl or nil)
+  return "  [" .. mark .. "] " .. item.text .. suffix, hl
+end
+
 local function render(state)
-  local c=require("jieqi").context()
-  local buf=state.buf
-  local lines,colors,items={},{},{}
-  local function line(text,hl) lines[#lines+1]=text or ""; if hl then colors[#lines]=hl end end
-  local function title(text) line("  "..text,"JieqiHeading") end
+  tasks.define_highlights()
+  local c = require("jieqi").context()
+  local buf = state.buf
+  local now = os.time()
+  local lines, colors, items = {}, {}, {}
+  local function line(text, hl) lines[#lines + 1] = text or ""; if hl then colors[#lines] = hl end end
+  local function title(text) line("  " .. text, "JieqiHeading") end
   local function art(draw)
-    for _,l in ipairs(draw or {}) do line("  "..l,"JieqiArt") end
+    for _, l in ipairs(draw or {}) do line("  " .. l, "JieqiArt") end
   end
   local function person(event)
-    line("  · "..event.name)
-    art(event.art or {"  ╭───╮","  │ 心 │","  ╰───╯"})
+    line("  · " .. event.name)
+    art(event.art or { "  ╭───╮", "  │ 心 │", "  ╰───╯" })
   end
-  local fest=c.festival and palette.themes[c.festival]
-  title(state.kind=="welcome" and "节序 · 欢迎" or "节序 · 清单")
-  line(("  %s   %s"):format(c.date,c.auto and "自动换色" or "手动锁定"),"JieqiMuted")
+  local fest = c.festival and palette.themes[c.festival]
+  title(state.kind == "welcome" and "节序 · 欢迎" or "节序 · 清单")
+  line(("  %s   %s"):format(c.date, c.auto and "自动换色" or "手动锁定"), "JieqiMuted")
   line()
   if fest then title(fest[1]); art(fest[4]) end
-  if #c.events>0 then
+  if #c.events > 0 then
     title("今日亲友纪念日")
-    for _,e in ipairs(c.events) do person(e) end
+    for _, e in ipairs(c.events) do person(e) end
   elseif not fest then
-    art({"  ╭────────╮","       山有四时","      人有归处","  ╰────────╯"})
+    art({ "  ╭────────╮", "       山有四时", "      人有归处", "  ╰────────╯" })
   end
-  local list,err=tasks.list()
+  local list, err = tasks.list()
   line()
-  if state.kind=="welcome" then
+  if state.kind == "welcome" then
     title("开始")
     line("  f  打开文件    e  新建缓冲区    l  打开清单")
-    line("  r  刷新        q  关闭欢迎页","JieqiMuted")
+    line("  r  刷新        q  关闭欢迎页", "JieqiMuted")
     if list then
-      local todo,work=0,0
-      for _,item in ipairs(list) do
-        if not item.done then if item.kind=="task" then work=work+1 else todo=todo+1 end end
+      local summary = tasks.summary(nil, now)
+      if summary and summary.count > 0 then
+        line()
+        title(("任务 / 待办（%d 项未完成）"):format(summary.count))
+        local limit = math.min(6, #summary.items)
+        for idx = 1, limit do
+          local entry = summary.items[idx]
+          local prefix = entry.important and "  ★ " or "  · "
+          local suffix = entry.timer and ("  [" .. entry.timer.label .. "]") or ""
+          line(prefix .. entry.text .. suffix, entry.timer and entry.timer.hl or nil)
+        end
+        if #summary.items > limit then
+          line(("  ……另有 %d 项（按 l 打开清单）"):format(#summary.items - limit), "JieqiMuted")
+        end
       end
-      local pinned=0
-      for _,item in ipairs(list) do if item.important and not item.done then pinned=pinned+1 end end
-      line(("  未完成：%d 项任务 · %d 项待办 · %d 项重要"):format(work,todo,pinned))
     end
   else
-    local current,upcoming=c.date,{}
-    for _=1,c.config.upcoming_days do
-      current=dates.next_day(current)
-      for _,e in ipairs(dates.events(current,c.config.events)) do
-        upcoming[#upcoming+1]="  "..current.."  "..e.name
+    local current, upcoming = c.date, {}
+    for _ = 1, c.config.upcoming_days do
+      current = dates.next_day(current)
+      for _, e in ipairs(dates.events(current, c.config.events)) do
+        upcoming[#upcoming + 1] = "  " .. current .. "  " .. e.name
       end
     end
-    if #upcoming>0 then title("近期亲友纪念日"); for _,l in ipairs(upcoming) do line(l) end;line() end
-    line("  t  新建任务    a  新建待办    Enter  切换完成","JieqiMuted")
-    line("  !  标记重要    r  刷新    q  关闭清单","JieqiMuted")
+    if #upcoming > 0 then title("近期亲友纪念日"); for _, l in ipairs(upcoming) do line(l) end; line() end
+    line("  t  新建任务    a  新建待办    T  设置计时    Enter  切换完成", "JieqiMuted")
+    line("  !  标记重要    r  刷新        q  关闭清单", "JieqiMuted")
     if list then
-      local sections={{"重要事项",false,nil,true},{"任务",false,"task",false},{"待办",false,"todo",false},{"已完成",true}}
-      for _,sec in ipairs(sections) do
+      local sections = { { "重要事项", false, nil, true }, { "任务", false, "task", false }, { "待办", false, "todo", false }, { "已完成", true } }
+      for _, sec in ipairs(sections) do
         line(); title(sec[1])
-        local n=0
-        for i,item in ipairs(list) do
-          if item.done==sec[2] and (not sec[3] or item.kind==sec[3])
-            and (sec[4]==nil or (item.important==true)==sec[4]) then
-            line("  ["..(item.done and "x" or " ").."] "..item.text,item.done and "JieqiMuted" or nil)
-            items[#lines]={index=i,expected=item}; n=n+1
+        local n = 0
+        for i, item in ipairs(list) do
+          if item.done == sec[2] and (not sec[3] or item.kind == sec[3])
+            and (sec[4] == nil or (item.important == true) == sec[4]) then
+            local text_line, hl = format_item_line(item, now)
+            line(text_line, hl)
+            items[#lines] = { index = i, expected = item }; n = n + 1
           end
         end
-        if n==0 then line("  暂无","JieqiMuted") end
+        if n == 0 then line("  暂无", "JieqiMuted") end
       end
     end
   end
-  if err then line("  无法读取本机清单："..tostring(err),"DiagnosticError") end
-  state.items=items
-  vim.bo[buf].modifiable=true
-  vim.api.nvim_buf_set_lines(buf,0,-1,false,lines)
-  vim.bo[buf].modifiable=false
-  vim.bo[buf].modified=false
-  vim.api.nvim_buf_clear_namespace(buf,ns,0,-1)
-  for index,hl in pairs(colors) do vim.api.nvim_buf_set_extmark(buf,ns,index-1,0,{line_hl_group=hl}) end
+  if err then line("  无法读取本机清单：" .. tostring(err), "DiagnosticError") end
+  state.items = items
+  vim.bo[buf].modifiable = true
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  vim.bo[buf].modified = false
+  vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
+  for index, hl in pairs(colors) do vim.api.nvim_buf_set_extmark(buf, ns, index - 1, 0, { line_hl_group = hl }) end
 end
+
 function M.redraw()
-  for _,state in pairs(ui) do
+  for _, state in pairs(ui) do
     if vim.api.nvim_buf_is_valid(state.buf) and vim.api.nvim_buf_is_loaded(state.buf) then render(state) end
   end
 end
+
 function M.open(kind)
-  kind=kind or "list"
+  kind = kind or "list"
   if ui[kind] and vim.api.nvim_buf_is_valid(ui[kind].buf) then
-    local wins=vim.fn.win_findbuf(ui[kind].buf)
-    if wins[1] then vim.api.nvim_set_current_win(wins[1]);render(ui[kind]);return end
+    local wins = vim.fn.win_findbuf(ui[kind].buf)
+    if wins[1] then vim.api.nvim_set_current_win(wins[1]); render(ui[kind]); return end
   end
-  if kind=="list" then vim.cmd("tabnew") end
-  local win=vim.api.nvim_get_current_win()
-  local buf=vim.api.nvim_create_buf(false,true)
-  local state={buf=buf,kind=kind}
-  ui[kind]=state
-  vim.api.nvim_buf_set_name(buf,kind=="welcome" and "节序·欢迎" or "节序·清单")
-  vim.api.nvim_win_set_buf(win,buf)
-  vim.bo[buf].bufhidden="wipe"
-  vim.bo[buf].filetype="jieqi"
-  local function map(key,desc,fn) vim.keymap.set("n",key,fn,{buffer=buf,silent=true,desc="节序："..desc}) end
-  map("q","关闭当前节序页",function()
-    if #vim.api.nvim_list_tabpages()>1 and kind=="list" then vim.cmd("tabclose")
+  if kind == "list" then vim.cmd("tabnew") end
+  local win = vim.api.nvim_get_current_win()
+  local buf = vim.api.nvim_create_buf(false, true)
+  local state = { buf = buf, kind = kind }
+  ui[kind] = state
+  vim.api.nvim_buf_set_name(buf, kind == "welcome" and "节序·欢迎" or "节序·清单")
+  vim.api.nvim_win_set_buf(win, buf)
+  vim.bo[buf].bufhidden = "wipe"
+  vim.bo[buf].filetype = "jieqi"
+  local function map(key, desc, fn) vim.keymap.set("n", key, fn, { buffer = buf, silent = true, desc = "节序：" .. desc }) end
+  map("q", "关闭当前节序页", function()
+    if #vim.api.nvim_list_tabpages() > 1 and kind == "list" then vim.cmd("tabclose")
     else vim.cmd("enew") end
   end)
-  map("r","刷新节序页",function() require("jieqi").refresh(true) end)
-  if kind=="welcome" then
-    map("l","打开清单",function() M.open("list") end)
-    map("e","新建缓冲区",function() vim.cmd("enew") end)
-    map("f","打开文件",function()
-      vim.ui.input({prompt="打开文件：",completion="file"},function(path)
-        if path and path~="" then
-          vim.api.nvim_cmd({cmd="edit",args={vim.fn.expand(path)},magic={bar=false,file=false}},{})
+  map("r", "刷新节序页", function() require("jieqi").refresh(true) end)
+  if kind == "welcome" then
+    map("l", "打开清单", function() M.open("list") end)
+    map("e", "新建缓冲区", function() vim.cmd("enew") end)
+    map("f", "打开文件", function()
+      vim.ui.input({ prompt = "打开文件：", completion = "file" }, function(path)
+        if path and path ~= "" then
+          vim.api.nvim_cmd({ cmd = "edit", args = { vim.fn.expand(path) }, magic = { bar = false, file = false } }, {})
         end
       end)
     end)
   else
-    local function add(kind_name)
-      vim.ui.input({prompt=kind_name=="task" and "任务：" or "待办："},function(value)
-        if not value or vim.trim(value)=="" then return end
-        local ok,err=tasks.add(value,kind_name)
-        if not ok then notify(err) end
-        M.redraw()
-      end)
-    end
-    map("t","新建任务",function() add("task") end)
-    map("a","新建待办",function() add("todo") end)
+    map("t", "新建任务", function() require("jieqi.prompt").add_item("task", refresh_views) end)
+    map("a", "新建待办", function() require("jieqi.prompt").add_item("todo", refresh_views) end)
     local function act(fn)
-      local row=state.items[vim.api.nvim_win_get_cursor(0)[1]]
+      local row = state.items[vim.api.nvim_win_get_cursor(0)[1]]
       if not row then return end
-      local ok,err=fn(row.index,row.expected)
+      local ok, err = fn(row.index, row.expected)
       if not ok then notify(err) end
-      M.redraw()
+      refresh_views()
     end
-    map("<CR>","切换完成",function() act(tasks.toggle) end)
-    map("!","切换重要",function() act(tasks.pin) end)
+    map("<CR>", "切换完成", function() act(tasks.toggle) end)
+    map("!", "切换重要", function() act(tasks.pin) end)
+    map("T", "设置计时", function()
+      local row = state.items[vim.api.nvim_win_get_cursor(0)[1]]
+      if not row then return end
+      require("jieqi.prompt").pick_timer({
+        title = "节序 · 设置计时",
+        subject = row.expected.text,
+        allow_clear = true,
+      }, function(due_at)
+        local ok, err = tasks.set_due(row.index, row.expected, due_at)
+        if not ok then notify(err) end
+        refresh_views()
+      end)
+    end)
   end
-  for hl,link in pairs({JieqiArt="Title",JieqiHeading="Title",JieqiMuted="Comment"}) do vim.api.nvim_set_hl(0,hl,{link=link,default=true}) end
+  for hl, link in pairs({ JieqiArt = "Title", JieqiHeading = "Title", JieqiMuted = "Comment" }) do
+    vim.api.nvim_set_hl(0, hl, { link = link, default = true })
+  end
+  tasks.define_highlights()
   render(state)
 end
+
 return M

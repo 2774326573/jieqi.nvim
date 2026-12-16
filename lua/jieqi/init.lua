@@ -27,6 +27,20 @@ local function current_date()
   if s.date_provider then return s.date_provider() end
   return today()
 end
+function M.check_due()
+  if not s then return end
+  local ok_tasks, tasks = pcall(require, "jieqi.tasks")
+  if not ok_tasks then return end
+  local due = tasks.check_due()
+  if due and #due > 0 then
+    require("jieqi.alarm").notify_due(due)
+  end
+  if package.loaded["jieqi.list"] then require("jieqi.list").redraw() end
+  if package.loaded["jieqi.welcome"] then
+    local ok_w, welcome = pcall(require, "jieqi.welcome")
+    if ok_w and welcome.refresh_dashboard then welcome.refresh_dashboard() end
+  end
+end
 function M.refresh(force)
   if not s then return end
   local date = current_date()
@@ -113,7 +127,10 @@ function M.setup(opts)
   vim.api.nvim_create_autocmd({"FocusGained","VimResume","BufEnter","InsertLeave","CmdlineLeave"},{group=ag,
     callback=function() vim.schedule(update_and_remind) end})
   s.timer=assert(vim.uv.new_timer())
-  s.timer:start(30000,30000,vim.schedule_wrap(function() M.refresh() end))
+  s.timer:start(15000,15000,vim.schedule_wrap(function()
+    M.refresh()
+    M.check_due()
+  end))
   vim.api.nvim_create_autocmd("VimLeavePre",{group=ag,once=true,callback=function()
     if s.timer then s.timer:stop();s.timer:close();s.timer=nil end
   end})
@@ -128,6 +145,16 @@ function M.setup(opts)
     notify(a.args.." → "..target)
   end,{nargs=1,force=true})
   vim.api.nvim_create_user_command("JieqiList",function() require("jieqi.list").open() end,{force=true})
+  vim.api.nvim_create_user_command("JieqiAdd",function(a)
+    local kind = vim.trim(a.args or ""):lower() == "todo" and "todo" or "task"
+    require("jieqi.prompt").add_item(kind, function()
+      if package.loaded["jieqi.list"] then require("jieqi.list").redraw() end
+      if package.loaded["jieqi.welcome"] then
+        local ok_w, welcome = pcall(require, "jieqi.welcome")
+        if ok_w and welcome.refresh_dashboard then welcome.refresh_dashboard() end
+      end
+    end)
+  end,{nargs="?",complete=function() return {"task","todo"} end,force=true})
   vim.api.nvim_create_user_command("JieqiInfo",function() require("jieqi.popup").show(M.context(),true) end,{force=true})
   vim.api.nvim_create_user_command("JieqiWelcome",function() require("jieqi.list").open("welcome") end,{force=true})
   if opts.welcome then
