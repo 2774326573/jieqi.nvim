@@ -213,10 +213,12 @@ function M.summary(file, now)
   now = now or os.time()
   local count, pinned, items = 0, {}, {}
   local regular = {}
-  for _, item in ipairs(list) do
+  for idx, item in ipairs(list) do
     if not item.done then
       count = count + 1
       local entry = {
+        index = idx,
+        raw = vim.deepcopy(item),
         text = item.text,
         kind = item.kind,
         important = item.important == true,
@@ -233,6 +235,18 @@ function M.summary(file, now)
   end
   for _, entry in ipairs(regular) do items[#items + 1] = entry end
   return { count = count, pinned = pinned, items = items }
+end
+
+function M.urgent_items(summary, threshold_sec)
+  threshold_sec = threshold_sec or (20 * 60)
+  local out = {}
+  if not summary or not summary.items then return out end
+  for _, item in ipairs(summary.items) do
+    if item.timer and item.timer.remaining <= threshold_sec then
+      out[#out + 1] = item
+    end
+  end
+  return out
 end
 
 return M

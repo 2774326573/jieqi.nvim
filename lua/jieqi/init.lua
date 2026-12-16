@@ -31,9 +31,23 @@ function M.check_due()
   if not s then return end
   local ok_tasks, tasks = pcall(require, "jieqi.tasks")
   if not ok_tasks then return end
-  local due = tasks.check_due()
+  local alarm = require("jieqi.alarm")
+  local now = os.time()
+  local due = tasks.check_due(now)
+  local skip = {}
   if due and #due > 0 then
-    require("jieqi.alarm").notify_due(due)
+    alarm.notify_due(due)
+    for _, it in ipairs(due) do
+      skip[tostring(it.due_at or 0) .. ":" .. tostring(it.text or "")] = true
+    end
+  end
+  local summary = tasks.summary(nil, now)
+  local reminders = alarm.collect_reminders(summary, now, skip)
+  if #reminders > 0 then
+    alarm.notify_reminders(reminders)
+  end
+  if s.opts.reminders then
+    require("jieqi.popup").sync_sticky(M.context(), { now = now })
   end
   if package.loaded["jieqi.list"] then require("jieqi.list").redraw() end
   if package.loaded["jieqi.welcome"] then
@@ -122,7 +136,11 @@ function M.setup(opts)
   end})
   local function update_and_remind()
     M.refresh()
-    if s.opts.reminders then require("jieqi.popup").maybe(M.context()) end
+    if s.opts.reminders then
+      local popup = require("jieqi.popup")
+      popup.maybe(M.context())
+      popup.sync_sticky(M.context())
+    end
   end
   vim.api.nvim_create_autocmd({"FocusGained","VimResume","BufEnter","InsertLeave","CmdlineLeave"},{group=ag,
     callback=function() vim.schedule(update_and_remind) end})
@@ -156,6 +174,7 @@ function M.setup(opts)
     end)
   end,{nargs="?",complete=function() return {"task","todo"} end,force=true})
   vim.api.nvim_create_user_command("JieqiInfo",function() require("jieqi.popup").show(M.context(),true) end,{force=true})
+  vim.api.nvim_create_user_command("JieqiFocus",function() require("jieqi.popup").focus(M.context()) end,{force=true})
   vim.api.nvim_create_user_command("JieqiWelcome",function() require("jieqi.list").open("welcome") end,{force=true})
   if opts.welcome then
     vim.api.nvim_create_autocmd("VimEnter",{group=ag,once=true,callback=function()

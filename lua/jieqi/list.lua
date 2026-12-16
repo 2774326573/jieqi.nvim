@@ -10,6 +10,10 @@ local function refresh_views()
     local ok, welcome = pcall(require, "jieqi.welcome")
     if ok and welcome.refresh_dashboard then welcome.refresh_dashboard() end
   end
+  if package.loaded["jieqi.popup"] then
+    local ok, popup = pcall(require, "jieqi.popup")
+    if ok and popup.sync_sticky then popup.sync_sticky(require("jieqi").context()) end
+  end
 end
 
 local function format_item_line(item, now)
