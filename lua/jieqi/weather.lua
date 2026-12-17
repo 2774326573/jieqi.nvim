@@ -108,6 +108,59 @@ function M.refresh(redraw, force)
     if redraw then vim.schedule(redraw) end
   end)
 end
+local MONTHS={jan=1,feb=2,mar=3,apr=4,may=5,jun=6,jul=7,aug=8,sep=9,oct=10,nov=11,dec=12}
+local function days_from_civil(y,m,d)
+  if m<=2 then y=y-1 end
+  local era=math.floor(y/400)
+  local yoe=y-era*400
+  local mp=m+(m>2 and -3 or 9)
+  local doy=math.floor((153*mp+2)/5)+d-1
+  local doe=yoe*365+math.floor(yoe/4)-math.floor(yoe/100)+doy
+  return era*146097+doe-719468
+end
+function M.parse_http_date(headers)
+  if type(headers)~="string" then return nil end
+  local d,mon,y,hh,mm,ss=headers:match("[Dd][Aa][Tt][Ee]:%s*%a+,%s*(%d%d?)%s+(%a%a%a)%s+(%d%d%d%d)%s+(%d%d):(%d%d):(%d%d)%s+GMT")
+  local m=mon and MONTHS[mon:lower()]
+  if not (d and m and y and hh and mm and ss) then return nil end
+  local days=days_from_civil(tonumber(y),m,tonumber(d))
+  return days*86400+tonumber(hh)*3600+tonumber(mm)*60+tonumber(ss)
+end
+local TIME_URLS={"https://www.bing.com","https://api.open-meteo.com/v1/forecast","https://www.cloudflare.com"}
+function M.sync_time(redraw, force)
+  if offline() or S.time_busy or vim.fn.executable("curl")~=1 then return end
+  local now=os.time()
+  if not force and (S.time_next_at or 0)>now then return end
+  S.time_busy=true
+  S.time_next_at=now+1800
+  local function try_idx(i)
+    if i>#TIME_URLS then
+      S.time_busy=false
+      S.time_next_at=os.time()+300
+      return
+    end
+    local ok=pcall(vim.system,{"curl","-q","--head","--silent","--show-error","--proto","=https",
+      "--connect-timeout","3","--max-time","5",TIME_URLS[i]},{text=true},function(result)
+      vim.schedule(function()
+        local server_utc=result.code==0 and M.parse_http_date(result.stdout or "") or nil
+        if server_utc then
+          S.time_offset=server_utc-os.time()
+          S.time_synced=true
+          S.time_busy=false
+          S.time_next_at=os.time()+1800
+          if redraw then redraw() end
+        else
+          try_idx(i+1)
+        end
+      end)
+    end)
+    if not ok then try_idx(i+1) end
+  end
+  try_idx(1)
+end
+function M.time_offset()
+  return S.time_offset or 0, S.time_synced==true
+end
 local function daylight(now)
   local cfg=get_config()
   local d=cfg and cfg.enabled~=false and not offline() and S.weather or nil
@@ -116,11 +169,10 @@ local function daylight(now)
   return d,city,d.day==os.date("!%Y-%m-%d",city)
 end
 function M.clock(now)
-  now=now or os.time()
-  local _,city=daylight(now)
-  local minute=city and os.date("!%H:%M",city) or os.date("%H:%M",now)
-  local precise=city and os.date("!%H:%M:%S",city) or os.date("%H:%M:%S",now)
-  return (city and "城市时间 " or "本机时间 ")..precise,minute
+  local effective=now or (os.time()+(S.time_offset or 0))
+  local _,city=daylight(effective)
+  local display=city and os.date("!%H:%M:%S",city) or os.date("%H:%M:%S",effective)
+  return (city and "城市时间 " or "本机时间 ")..display, display:sub(1,5)
 end
 function M.light(season,now)
   now=now or os.time()

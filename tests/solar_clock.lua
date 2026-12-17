@@ -28,7 +28,7 @@ vim.system=function(argv,_,callback)
   callback({code=0,stdout=vim.json.encode(data)})
 end
 vim.ui.select=function(items,_,callback) callback(items[1]) end
-assert(w.clock():find("本机时间",1,true) and not w.sun() and count==0)
+assert(w.clock():find("本机时间 %d%d:%d%d:%d%d") and not w.sun() and count==0)
 assert(state.write("weather",{name="测试甲",latitude=35,longitude=139}))
 package.loaded["jieqi.weather"]=nil
 w=require("jieqi.weather")
@@ -60,6 +60,20 @@ local _,enabled=w.location()
 assert(not enabled and not w.sun() and count==4)
 vim.env.NVIM_OFFLINE="1"
 w.refresh(nil,true)
-assert(count==4 and w.clock():find("本机时间",1,true))
+assert(count==4 and w.clock():find("本机时间 %d%d:%d%d:%d%d"))
+
+-- HTTP Date header parsing & online time calibration
+assert(w.parse_http_date("HTTP/2 200\r\nDate: Thu, 10 Dec 2026 09:00:05 GMT\r\n") == epoch(10,9,0) + 5)
+vim.env.NVIM_OFFLINE=nil
+now=epoch(10,9,0)
+vim.system=function(_argv,_,callback)
+  callback({code=0,stdout="HTTP/2 200\r\nDate: Thu, 10 Dec 2026 09:00:42 GMT\r\n"})
+end
+local synced_redrew=false
+w.sync_time(function() synced_redrew=true end, true)
+assert(vim.wait(500,function() return synced_redrew end))
+local off,synced=w.time_offset()
+assert(synced and off==42, "expected +42s offset, got "..tostring(off))
+assert(w.clock():match(":42$") ~= nil, "calibrated clock should include +42s: "..tostring(w.clock()))
 os.time=real_time
-print("Solar times, city clock, daylight phases, midnight rollover and disabled forecast passed")
+print("Solar times, city clock, seconds, online calibration, daylight phases, midnight rollover and disabled forecast passed")

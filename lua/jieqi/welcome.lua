@@ -8,7 +8,6 @@ local palettes = {
   winter = {name="雪花纷纷", bg="#19232E", fg="#E7EDF4", muted="#A7B9CE", accent="#CFDFEF"},
 }
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
-local cycle=require("jieqi.festival_cycle")
 local namespace = vim.api.nvim_create_namespace("jieqi-welcome")
 local painted, boards = {}, {}
 local timer, current, effect, epoch, queued
@@ -18,6 +17,10 @@ local focused = true
 local function allowed_motion()
   local g=vim.g.jieqi_welcome_motion
   return g~=false and g~=0 and vim.env.NVIM_JIEQI_MOTION~="0"
+end
+local function allowed_international()
+  local g=vim.g.jieqi_international
+  return g~=false and g~=0
 end
 
 local function stop_motion()
@@ -43,7 +46,8 @@ local function sync_motion()
   stop_motion()
   current,effect,epoch=board,next_effect,vim.uv.hrtime()
   timer=timer or assert(vim.uv.new_timer())
-  timer:start(0,250,function()
+  local cadence=board.scene and board.scene.near>0 and 125 or 250
+  timer:start(0,cadence,function()
     if queued then return end
     queued=true
     vim.schedule(function()
@@ -116,6 +120,14 @@ local function show_key_first(item)
   return item
 end
 
+local function is_wide(dashboard)
+  if not (dashboard and dashboard.win and vim.api.nvim_win_is_valid(dashboard.win)) then
+    return false
+  end
+  local opts = dashboard.opts or {}
+  return vim.api.nvim_win_get_width(dashboard.win) >= (opts.width or 60) * 2 + (opts.pane_gap or 4) + 6
+end
+
 local function menu_sections(dashboard)
   local presets=vim.deepcopy(dashboard.opts.preset.keys)
   local tools={
@@ -147,12 +159,60 @@ local function menu_sections(dashboard)
     item.align="center"
   end
   presets.gap,presets.padding=1,1
+  if is_wide(dashboard) then
+    presets.pane=2
+    tools.pane=2
+  end
   return {presets,tools}
+end
+
+local function task_sections(dashboard)
+  local tasks = require("jieqi.tasks")
+  tasks.define_highlights()
+  local summary = tasks.summary()
+  if not summary or summary.count == 0 or not summary.items or #summary.items == 0 then
+    return {}
+  end
+  local pane = is_wide(dashboard) and 2 or nil
+  local rows = {
+    {
+      text = { { ("任务 / 待办（%d 项未完成）"):format(summary.count), hl = "title" } },
+      align = "center",
+      padding = 1,
+      pane = pane,
+    },
+  }
+  local limit = math.min(6, #summary.items)
+  for i = 1, limit do
+    local entry = summary.items[i]
+    local prefix = entry.important and "★ " or "· "
+    local text = vim.fn.strcharpart(entry.text, 0, 28)
+    if vim.fn.strchars(entry.text) > 28 then text = text .. "…" end
+    local suffix = entry.timer and ("  [" .. entry.timer.label .. "]") or ""
+    rows[#rows + 1] = {
+      text = { { prefix .. text .. suffix, hl = entry.timer and entry.timer.hl or "desc" } },
+      align = "center",
+      action = ":JieqiList",
+      pane = pane,
+    }
+  end
+  if #summary.items > limit then
+    rows[#rows + 1] = {
+      text = { { ("……另有 %d 项（按 t 打开清单）"):format(#summary.items - limit), hl = "footer" } },
+      align = "center",
+      action = ":JieqiList",
+      pane = pane,
+    }
+  end
+  rows[#rows].padding = 1
+  return rows
 end
 
 function M.sections()
   return {
     function(dashboard)
+      -- File sessions can register commands without loading dashboard scenes.
+      local cycle=require("jieqi.festival_cycle")
       local c=require("jieqi").context()
       local season,style=M.season(c.date)
       boards[dashboard.buf]={ view=dashboard, season=season, festival=c.festival }
@@ -169,35 +229,48 @@ function M.sections()
         clock_text=clock_text.." · "..require("jieqi.landscape").shichen(t)
       end
       local head={"节 序",style.name,c.date,calendar.lunar_label(c.date),clock_text}
-      local wide=vim.api.nvim_win_get_width(dashboard.win)>=dashboard.opts.width*2+dashboard.opts.pane_gap+6
+      local wide=is_wide(dashboard)
       if not wide then
         for _, line in ipairs(calendar.week(c.date)) do head[#head+1]=line end
       end
       if not wide then
         for _, line in ipairs(weather.lines()) do head[#head+1]=line end
       end
+      local international=allowed_international() and require("jieqi.international")
+      local intl_day=international and international.match(c.date) or nil
+      local has_trad_scene=c.festival~=nil or (scene~=nil and (scene.near or 0)>0)
+      if not has_trad_scene and intl_day then
+        boards[dashboard.buf].scene=international.view(c.date,calendar_t)
+        scene=boards[dashboard.buf].scene
+      end
       if c.festival then
         local fest=require("jieqi.palette").themes[c.festival]
-        head[#head+1]=fest[1]
-      end
-      if scene and scene.cue then
-        head[#head+1]=scene.cue=="midnight" and "跨年烟花 · 开门爆竹" or "除夕守岁"
-      elseif scene and not c.festival then
-        head[#head+1]=cycle.title(scene)
+        head[#head+1]=fest[1]..(intl_day and (" · "..intl_day.name) or "")
+      elseif scene and scene.international then
+        head[#head+1]=scene.label
+      elseif scene and scene.cue then
+        local cue_title=scene.cue=="midnight" and "跨年烟花 · 开门爆竹" or "除夕守岁"
+        head[#head+1]=cue_title..(intl_day and (" · "..intl_day.name) or "")
+      elseif scene then
+        local stitle=cycle.title(scene)
+        if stitle then head[#head+1]=stitle..(intl_day and (" · "..intl_day.name) or "") end
+      elseif intl_day then
+        head[#head+1]=intl_day.label
       end
       local names={}
       for i=1,math.min(#c.events,2) do names[#names+1]=vim.fn.strcharpart(c.events[i].name,0,16) end
       if #names>0 then head[#head+1]="纪念日："..table.concat(names,"、") end
       if wide then
         return {
-          {header=table.concat(head,"\n"),padding=2},
-          {header="天气\n"..table.concat(weather.lines(),"\n"),pane=2,padding=2},
-          {header="公历月历\n"..table.concat(calendar.month(c.date),"\n"),pane=2,padding=1},
+          {header="公历月历\n"..table.concat(calendar.month(c.date),"\n"),pane=1,padding=2},
+          {header=table.concat(head,"\n"),pane=1,padding=2},
+          {header="天气\n"..table.concat(weather.lines(),"\n"),pane=1,padding=2},
         }
       end
       return {header=table.concat(head,"\n"),padding=2}
     end,
     menu_sections,
+    task_sections,
     {section="startup",enabled=function() return pcall(require,"lazy.stats") end},
   }
 end
@@ -208,6 +281,7 @@ function M.attach(snacks)
   local function redraw()
     if active_board() then snacks.dashboard.update() end
   end
+  M.refresh_dashboard = redraw
   local function stop_clock()
     if clock_timer and not clock_timer:is_closing() then clock_timer:stop() end
   end
@@ -230,6 +304,9 @@ function M.attach(snacks)
     vim.g.jieqi_welcome_motion=saved.motion and 1 or 0
   end
   if saved and saved.shichen==true and vim.g.jieqi_shichen==nil then vim.g.jieqi_shichen=1 end
+  if saved and type(saved.international)=="boolean" and vim.g.jieqi_international==nil then
+    vim.g.jieqi_international=saved.international and 1 or 0
+  end
   weather.commands(redraw)
   vim.api.nvim_create_user_command("JieqiSettings",function()
     require("jieqi.settings").open({
@@ -237,6 +314,11 @@ function M.attach(snacks)
       shichen=function() return vim.g.jieqi_shichen==1 end,
       set_shichen=function(value)
         vim.g.jieqi_shichen=value and 1 or 0
+        redraw()
+      end,
+      international=allowed_international,
+      set_international=function(value)
+        vim.g.jieqi_international=value and 1 or 0
         redraw()
       end,
       set_motion=function(enabled)
@@ -277,10 +359,16 @@ function M.attach(snacks)
     end
     sync_motion()
     sync_clock()
-    if active_board() then weather.refresh(redraw) end
+    if active_board() then
+      weather.refresh(redraw)
+      weather.sync_time(redraw)
+    end
   end})
   vim.api.nvim_create_autocmd("CursorHold",{group=group,callback=function()
-    if active_board() then weather.refresh(redraw) end
+    if active_board() then
+      weather.refresh(redraw)
+      weather.sync_time(redraw)
+    end
   end})
   vim.api.nvim_create_autocmd({"WinEnter","BufEnter"},{group=group,callback=function()
     vim.schedule(function() sync_motion(); sync_clock() end)

@@ -1,3 +1,5 @@
+local path=require("jieqi.scene_path")
+local gait=require("jieqi.scene_gait")
 -- Original character-grid scenery. No third-party artwork or image files.
 local M={}
 local floor,abs,sin,pi=math.floor,math.abs,math.sin,math.pi
@@ -80,6 +82,7 @@ local function figures(view,light,t)
       {.40,.76,.086,19,"walk"},{.445,.65,.048,23,"walk"},
       {.55,.65,.052,19,"walk"},{.62,.79,.105,20,"carry"},
       {.69,.69,.067,23,"walk"},{.31,.80,.110,19,"walk"},
+      {.746,.902,.170,20,"carry"},
     }
     if light.daylight>.55 or view.day<.29 or view.day>.93 then
       table.remove(out,2); table.remove(out,3)
@@ -92,27 +95,59 @@ local function figures(view,light,t)
   end
   if t then
     for i,f in ipairs(out) do
-      if f[5]=="walk" then f[1]=f[1]+.005*sin(t*1.2+i) end
+      if f[5]=="walk" or f[5]=="carry" then
+        local x,y,h=unpack(f)
+        local to={cap(x+(x<.5 and -.105 or .094)),math.min(.965,y+.142),h*(y<.82 and 1.58 or 1.20)}
+        local from={x,y,h}
+        local k,moving
+        f[1],f[2],f[3],f[6],moving,k=path.track(t,from,to,(6.0+i*.31)/path.walk_speed,i*.29)
+        f[7]=gait.sample(from,to,k)
+      end
     end
   end
   table.sort(out,function(a,b) return a[2]<b[2] end)
   return out
 end
 local function person(x,y,f,t)
-  local cx,feet,h,robe,action=unpack(f)
-  local a=(x-cx)/h
+  local cx,feet,h,robe,action,dir,walk=unpack(f)
+  local a=(x-cx)/h*(dir or 1)
   local b=(feet-y)/h
-  if abs(a)>.42 or b<0 or b>1.35 then return end
-  if ell(a,b,0,.86,.12,.122)<1 then return b>.89 and 18 or 21 end
-  if b>.25 and b<.74 and abs(a)<(.24-b*.18) then return a<-.05 and 18 or robe end
-  if b<=.25 and abs(a-(a>0 and .092 or -.102))<.060 then return 18 end
+  if ell(a,b,.11,-.011,.40,.036)<1 then return 8 end
+  if abs(a)>.64 or b<-.34 or b>1.35 then return end
+  if ell(a,b,-.02,.947,.13,.048)<1 then return 18 end
+  if ell(a,b,.015,.854,.116,.105)<1 then
+    if ell(a,b,.063,.877,.021,.020)<1 then return 18 end
+    return b>.91 and 18 or 21
+  end
   if action=="hang" or action=="lower" then
     local reach=action=="hang" and (t and (.94+.06*sin(t*2)) or 1) or .83
     if a>.07 and a<.35 and abs(b-(.61+(a-.07)*(reach-.60)/.28))<.078 then return robe end
     if ell(a,b,.35,reach,.087,.106)<1 then return action=="hang" and 13 or 15 end
   elseif action=="carry" then
-    if a>.06 and a<.36 and abs(b-(.61-a*.66))<.082 then return robe end
-    if ell(a,b,.29,.32,.123,.168)<1 then return 13 end
+    local sway=walk and walk.swing*.053 or 0
+    if ell(a,b,.29+sway,.31,.098,.121)<1 then
+      return ell(a,b,.27+sway,.318,.037,.079)<1 and 14 or 13
+    end
+    if a>.06 and a<.36 and abs(b-(.61-a*.66))<.068 then return robe end
+  end
+  if b>.70 and b<.77 and abs(a)<.142 then return 16 end
+  if b>.25 and b<.74 and abs(a)<(.247-b*.16) then
+    if b<.30 or abs(a-.047)<.023 then return 15 end
+    return a<-.06 and 18 or robe
+  end
+  if walk then
+    for i=2,1,-1 do
+      local foot=walk.feet[i]
+      local ay=foot.y-foot.lift-foot.h*.037
+      local hy=feet-h*.28
+      local hx=cx+(i==1 and -.087 or .087)*h
+      if abs(y-ay)<foot.h*.034 and abs(x-foot.x-(dir or 1)*foot.h*.020)<foot.h*.071 then return 8 end
+      if y>=hy and y<=ay and abs(x-(hx+(foot.x-hx)*(y-hy)/math.max(.0001,ay-hy)))<h*.052 then
+        return i==1 and 18 or 19
+      end
+    end
+  elseif b>=0 and b<=.26 and abs(abs(a)-.106)<.057 then
+    return b<.050 and 8 or (a<0 and 18 or 19)
   end
 end
 function M.sample(view,light,t)
@@ -142,6 +177,10 @@ function M.sample(view,light,t)
           if z<.058 then col=8
           elseif z>.15 and z<.78 and y<.468 then
             col=(floor(x*129)%4==0 or floor(y*86)%4==0) and 16 or ((z<.60 and glow>.18) and 17 or 7)
+          end
+          if (col==5 or col==6) and y>.374 then
+            local row=floor((y-eave)*43)
+            if (y-eave)*43%1<.083 or (x*37+row*.53)%1<.061 then col=22 end
           end
           if y>.467 and y<.482 then col=22 end
         end
@@ -186,7 +225,8 @@ function M.sample(view,light,t)
           if e<.30 and ((x-cx)/rx+.9)*4.8%1>.19 then col=14 end
         end
         if abs(x-cx)<rx*.53 and (abs(y-(cy-ry*.91))<.008 or abs(y-(cy+ry*.90))<.008) then col=16 end
-        if abs(x-cx)<rx*.29 and y>cy+ry and y<cy+ry+.036 then col=14 end
+        if y>cy+ry and y<cy+ry+.035 and abs(x-cx)<rx*.33 and
+           ((x-cx)/rx*9.2+.5)%1<.49 then col=14 end
       end
     end
     -- Lamps on preparation tables / crates once they have come down.
@@ -196,6 +236,11 @@ function M.sample(view,light,t)
       if view.stage=="depart" and x>.86 and y>.738 and y<.803 then col=y<.751 and 16 or 8 end
     end
     for _,f in ipairs(people) do col=person(x,y,f,t) or col end
+    if (x<.037 or x>.959) and y>.62 and y<.90 then
+      col=(y<.653 or (y-.653)*31%1<.1) and 22 or 8
+      if x<.037 and x>.026 then col=16 end
+      if x>.959 and x<.970 then col=16 end
+    end
     return col
   end
 end

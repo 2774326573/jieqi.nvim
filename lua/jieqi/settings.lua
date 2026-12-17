@@ -1,5 +1,5 @@
 local M={}
-local weather,state=require("jieqi.weather"),require("jieqi.state")
+local weather,state,alarm=require("jieqi.weather"),require("jieqi.state"),require("jieqi.alarm")
 local open_win
 
 function M.open(opts)
@@ -13,7 +13,7 @@ function M.open(opts)
   end
   local buf=vim.api.nvim_create_buf(false,true)
   vim.bo[buf].bufhidden="wipe"
-  local width,height=math.min(54,vim.o.columns-6),10
+  local width,height=math.min(58,vim.o.columns-6),14
   local win=vim.api.nvim_open_win(buf,true,{
     relative="editor",style="minimal",border="rounded",title=" 节序 · 设置 ",title_pos="center",
     width=width,height=height,row=math.floor((vim.o.lines-height)/2)-1,col=math.floor((vim.o.columns-width)/2),
@@ -23,11 +23,15 @@ function M.open(opts)
     if not vim.api.nvim_buf_is_valid(buf) then return end
     local place,enabled=weather.location()
     local lines={"","  城市："..(place or "未配置").."    天气："..(enabled and "开" or "关"),
-      "  欢迎页动画："..(opts.motion() and "开" or "关").."    十二时辰："..(opts.shichen() and "开" or "关"),"",
+      "  欢迎页动画："..(opts.motion() and "开" or "关").."    十二时辰："..(opts.shichen() and "开" or "关"),
+      "  国际节日："..((not opts.international or opts.international()) and "开" or "关").."    到期铃声："..alarm.label(),
+      "  周期提醒："..alarm.interval_label(),"",
       "  c  选择城市       x  开关天气",
       "  u  刷新天气       a  开关动画",
-      "  s  显示或隐藏十二时辰",
-      "  q  关闭设置","  设置保存到本机"}
+      "  s  十二时辰       g  开关国际节日",
+      "  b  切换铃声       B  试听铃声",
+      "  p  提醒节奏       q  关闭设置",
+      "  设置保存到本机"}
     vim.bo[buf].modifiable=true
     vim.api.nvim_buf_set_lines(buf,0,-1,false,lines)
     vim.bo[buf].modifiable=false
@@ -70,7 +74,29 @@ function M.open(opts)
     opts.set_shichen(value)
     redraw()
   end)
+  map("g",function()
+    if not opts.international or not opts.set_international then return end
+    local value=not opts.international()
+    local saved=state.read("welcome") or {}
+    saved.international=value
+    local ok,err=state.write("welcome",saved)
+    if not ok then problem(err);return end
+    opts.set_international(value)
+    redraw()
+  end)
+  map("b",function()
+    local next_mode,err=alarm.cycle()
+    if not next_mode then problem(err);return end
+    redraw()
+  end)
+  map("B",function()
+    alarm.play()
+  end)
+  map("p",function()
+    local next_iv,err=alarm.cycle_interval()
+    if not next_iv then problem(err);return end
+    redraw()
+  end)
   redraw()
 end
 return M
-
