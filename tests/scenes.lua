@@ -15,10 +15,10 @@ local noon=l.light("winter","12:00","07:00","17:00")
 local morning=l.light("winter","07:00","07:00","17:00")
 assert(noon.daylight>morning.daylight and morning.glow>noon.glow)
 assert(l.light("winter","06:59","07:00","17:00").daylight<.33)
-assert(not m.scene_effect("spring",noon))
-assert(not m.scene_effect("summer",noon))
+assert(m.scene_effect("spring",noon)=="spring_petals")
+assert(m.scene_effect("summer",noon)=="birds")
 assert(m.scene_effect("summer",l.light("summer","21:00"))=="summer_fireflies")
-for _,id in ipairs({"summer_fireflies","autumn_leaves","winter_snow"}) do
+for _,id in ipairs({"spring_petals","birds","summer_fireflies","autumn_leaves","winter_snow"}) do
   local a,b=m.frame(id,.2,112,74),m.frame(id,1.4,112,74)
   assert(next(a) and next(b) and not vim.deep_equal(a,b),id)
 end

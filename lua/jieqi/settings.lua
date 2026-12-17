@@ -25,13 +25,14 @@ function M.open(opts)
     local lines={"","  城市："..(place or "未配置").."    天气："..(enabled and "开" or "关"),
       "  欢迎页动画："..(opts.motion() and "开" or "关").."    十二时辰："..(opts.shichen() and "开" or "关"),
       "  国际节日："..((not opts.international or opts.international()) and "开" or "关").."    到期铃声："..alarm.label(),
-      "  周期提醒："..alarm.interval_label(),"",
+      "  周期提醒："..alarm.interval_label(),
+      "  天气动效："..(opts.sky()=="season" and "四季原景" or "跟随当地天气"),
       "  c  选择城市       x  开关天气",
       "  u  刷新天气       a  开关动画",
       "  s  十二时辰       g  开关国际节日",
       "  b  切换铃声       B  试听铃声",
       "  p  提醒节奏       q  关闭设置",
-      "  设置保存到本机"}
+      "  v  当地天气 / 四季原景（自动保存）"}
     vim.bo[buf].modifiable=true
     vim.api.nvim_buf_set_lines(buf,0,-1,false,lines)
     vim.bo[buf].modifiable=false
@@ -63,6 +64,11 @@ function M.open(opts)
     local ok,err=state.write("welcome",saved)
     if not ok then problem(err);return end
     opts.set_motion(value)
+    redraw()
+  end)
+  map("v",function()
+    local ok,err=opts.set_sky(opts.sky()=="season" and "auto" or "season")
+    if not ok then problem(err);return end
     redraw()
   end)
   map("s",function()

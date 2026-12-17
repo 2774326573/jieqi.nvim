@@ -172,6 +172,7 @@ local function ground(d, top, lo)
 end
 
 local path=require("jieqi.scene_path")
+local sky=require("jieqi.sky")
 local function stroll(d,t,a,b,coat,seconds,offset,action)
   return path.actor(d,t,a,b,coat,coat==19 and 18 or 15,coat==23 and 24 or 16,seconds,offset,action)
 end
@@ -184,7 +185,7 @@ local function street_lamp(d, x, top, bot, t)
   d.e(glow and 17 or 14, x, top + .018, .013, .020)
 end
 
-local function christmas(d, _v, _L, t)
+local function christmas(d, v, _L, t)
   base(d); ground(d, .68, 24)
   local r, e, g, l = d.r, d.e, d.g, d.l
   -- Left snow-roofed timber cottage with warm glowing windows & chimney smoke
@@ -193,8 +194,8 @@ local function christmas(d, _v, _L, t)
   g(24, .02, .40, .17, .22, .32, .40, .30, .42, .17, .25, .04, .42)
   r(8, .22, .20, .032, .12) -- chimney
   for i = 1, 5 do
-    local dy = ((t or .3) * .06 + i * .035) % .16
-    e(24, .236 + sin(i * 1.7 + (t or 0)) * .018, .19 - dy, .014 + dy * .08, .016)
+    local dy = ((v.ambient or t or .3) * .06 + i * .035) % .16
+    e(24, .236 + sin(i * 1.7 + (v.ambient or t or 0)) * .018, .19 - dy, .014 + dy * .08, .016)
   end
   for _, wx in ipairs({ .09, .19 }) do
     r(17, wx, .48, .055, .09)
@@ -242,7 +243,7 @@ local function christmas(d, _v, _L, t)
   -- Top star
   e(14, .50, .155, .020, .028); e(17, .50, .155, .011, .016)
   -- Garland ornaments (red=13, gold=14, bright=17)
-  local phase = floor((t or 0) * 2.5)
+  local phase = floor((v.ambient or t or 0) * 2.5)
   local bulbs = {
     { .42, .61 }, { .50, .60 }, { .58, .61 }, { .44, .52 }, { .52, .51 }, { .56, .53 },
     { .46, .43 }, { .53, .42 }, { .48, .33 }, { .52, .34 }, { .50, .25 },
@@ -255,19 +256,13 @@ local function christmas(d, _v, _L, t)
   r(13, .41, .70, .042, .045); r(14, .428, .70, .007, .045)
   r(14, .54, .71, .045, .038); r(13, .559, .71, .007, .038)
 
+  sky.outside(d,v,v.snow_time or t or .2,64,0,0,1,1)
   street_lamp(d, .34, .47, .70, t)
   street_lamp(d, .67, .47, .70, t)
-  stroll(d,t,{.612,.762,.159},{.763,.922,.267},19,7,.35)
-  stroll(d,t,{.377,.779,.167},{.26,.973,.304},20,7,.52)
+  stroll(d,t,{.612,.762,.159},{.763,.922,.267},19,7,.35,"gift")
+  stroll(d,t,{.377,.779,.167},{.26,.973,.304},20,7,.52,"lantern")
   e(8,.896,.93,.079,.020);r(13,.832,.856,.126,.073);r(14,.885,.856,.017,.073)
   g(15,.832,.856,.851,.825,.965,.825,.958,.856);l(14,.888,.850,.911,.832,.004)
-
-  -- Gentle snowfall
-  for i = 1, 34 do
-    local x = (i * .618 + sin(i + (t or 0) * .8) * .02) % 1
-    local y = (i * .371 + (t or .2) * .09) % .95
-    e(24, x, y, .0035, .006)
-  end
 end
 
 local function halloween(d, _v, _L, t)
@@ -304,7 +299,7 @@ local function halloween(d, _v, _L, t)
   l(8, .31, .63, .70, .63, .004)
 
   -- Row of glowing jack-o'-lanterns along porch & lane
-  local flicker = floor((t or 0) * 3) % 2 == 0
+  local flicker = floor((_v.ambient or t or 0) * 3) % 2 == 0
   local pumpkins = { { .17, .74, .046 }, { .28, .70, .036 }, { .72, .70, .036 }, { .83, .75, .048 }, { .50, .71, .032 } }
   for i, pk in ipairs(pumpkins) do
     local cx, cy, s = pk[1], pk[2], pk[3]
@@ -321,8 +316,8 @@ local function halloween(d, _v, _L, t)
 
   street_lamp(d, .36, .45, .69, t)
   street_lamp(d, .64, .45, .69, t)
-  stroll(d,t,{.56,.739,.138},{.714,.893,.237},19,7,.51)
-  stroll(d,t,{.46,.781,.170},{.30,.964,.297},20,8,.43)
+  stroll(d,t,{.56,.739,.138},{.714,.893,.237},19,7,.51,"lantern")
+  stroll(d,t,{.46,.781,.170},{.30,.964,.297},20,8,.43,"gift")
   e(8,.119,.936,.084,.022);e(15,.119,.896,.077,.067)
   e(13,.112,.886,.063,.060);e(14,.11,.875,.043,.049)
   l(22,.122,.835,.132,.808,.008)
@@ -332,8 +327,8 @@ end
 local function new_year(d, _v, _L, t)
   base(d); ground(d, .68, 11)
   local r, e, g, l = d.r, d.e, d.g, d.l
-  -- Grand fireworks bursts across upper sky
-  for j, f in ipairs({ { .18, .17, .12 }, { .82, .14, .13 }, { .50, .09, .09 } }) do
+  -- In the full canvas the particle layer supplies the fireworks.
+  for j, f in ipairs(_v.ambient and {} or { { .18, .17, .12 }, { .82, .14, .13 }, { .50, .09, .09 } }) do
     local phase = (j * .29 + (t or .3) * .28) % 1
     local x, y, sp = f[1], f[2], f[3] * (.45 + .55 * phase)
     local ink = j == 2 and 24 or (j == 1 and 14 or 13)
@@ -377,7 +372,7 @@ local function new_year(d, _v, _L, t)
   street_lamp(d, .65, .48, .70, t)
   stroll(d,t,{.518,.722,.122},{.561,.824,.167},19,6,.20)
   stroll(d,t,{.638,.785,.164},{.821,.923,.267},23,8,.28)
-  stroll(d,t,{.384,.799,.177},{.249,.966,.285},20,8,.52)
+  stroll(d,t,{.384,.799,.177},{.249,.966,.285},20,8,.52,"greet")
 end
 
 local function valentines(d, _v, _L, t)
@@ -388,7 +383,7 @@ local function valentines(d, _v, _L, t)
   for i = 1, 14 do
     local y = .64 + i * .024
     local w = .04 + (i % 4) * .02
-    local x = ((i * .27 + sin((t or 0) + i) * .02) % .9) + .05
+    local x = ((i * .27 + sin((_v.ambient or t or 0) + i) * .02) % .9) + .05
     l(i % 3 == 0 and 14 or 24, x - w, y, x + w, y, .003)
   end
   -- Stone arched footbridge across the river
@@ -418,7 +413,7 @@ local function valentines(d, _v, _L, t)
   street_lamp(d, .71, .41, .60, t)
   -- Water reflection of lamps
   for i = 1, 5 do
-    local shift = sin((t or 0) * 2 + i) * .008
+    local shift = sin((_v.ambient or t or 0) * 2 + i) * .008
     l(17, .29 - .02 + shift, .68 + i * .022, .29 + .02 + shift, .68 + i * .022, .004)
     l(17, .71 - .02 - shift, .68 + i * .022, .71 + .02 - shift, .68 + i * .022, .004)
   end
@@ -428,7 +423,7 @@ local function valentines(d, _v, _L, t)
   -- The front bridge railing passes in front of their legs.
   l(22,.363,.464,.653,.471,.004)
   for i=0,6 do local x=.365+i*.048; l(22,x,.466,x,.506,.0027) end
-  stroll(d,t,{.662,.800,.178},{.857,.967,.277},20,7,.37)
+  stroll(d,t,{.662,.800,.178},{.857,.967,.277},20,7,.37,"flower")
 end
 
 local function labor_day(d, _v, _L, t)
@@ -467,7 +462,7 @@ local function labor_day(d, _v, _L, t)
   l(21,.163,.777,.296,.777,.0024)
 
   stroll(d,t,{.567,.728,.130},{.684,.856,.224},19,7,.54)
-  stroll(d,t,{.474,.765,.160},{.328,.974,.302},20,8,.46)
+  stroll(d,t,{.474,.765,.160},{.328,.974,.302},20,8,.46,"flag")
   for i=1,6 do
     local x=.046+i*.029;local y=.955-i%3*.036
     l(23,x,y+.053,x,y,.005);e(14,x,y,.018,.016);e(15,x,y,.006,.007)
@@ -484,6 +479,8 @@ local scenes = {
 
 function M.sample(v, light, t)
   local d = painter()
+  d.drop_time = v.drop_time
+  d.actor_time,d.seed=v.actor_time,v.actor_seed
   local fn = scenes[v.id]
   if fn then
     fn(d, v, light, t)

@@ -1,5 +1,6 @@
 local M = {}
 local uv = vim.uv
+local categories = require("jieqi.category")
 local function path() return vim.fn.stdpath("state") .. "/jieqi/tasks.json" end
 
 function M.define_highlights()
@@ -22,9 +23,11 @@ local function read(file)
   local ok, value = pcall(vim.json.decode, raw)
   if not ok or type(value) ~= "table" or not vim.islist(value) then return nil, "清单 JSON 损坏，原文件未改动" end
   for _, item in ipairs(value) do
+    if type(item) ~= "table" then return nil, "清单内容不合法，原文件未改动" end
+    if item.category ~= nil and type(item.category) ~= "string" then return nil, "分类格式错误" end
     local due_ok = item.due_at == nil or (type(item.due_at) == "number" and item.due_at % 1 == 0 and item.due_at > 0)
     local notif_ok = item.notified == nil or type(item.notified) == "boolean"
-    if type(item) ~= "table" or type(item.text) ~= "string" or item.text:find("[\r\n]")
+    if type(item.text) ~= "string" or item.text:find("[\r\n]")
       or (item.important ~= nil and type(item.important) ~= "boolean") or type(item.done) ~= "boolean"
       or (item.kind ~= "task" and item.kind ~= "todo") or not due_ok or not notif_ok then
       return nil, "清单内容不合法，原文件未改动"
@@ -140,7 +143,7 @@ end
 
 function M.list(file) return read(file or path()) end
 
-function M.add(text, kind, file, due_at)
+function M.add(text, kind, file, due_at, default_category)
   file = file or path()
   text = vim.trim(tostring(text or ""))
   if text == "" or #text > 800 or text:find("[\r\n]") then return nil, "请输入一行内容，不超过 800 字节" end
@@ -150,13 +153,105 @@ function M.add(text, kind, file, due_at)
   end
   local list, err = read(file)
   if not list then return nil, err end
-  local entry = { text = text, kind = kind, done = false }
+  local name, body = text:match("^#([^%s]+)%s+(.+)$")
+  local category, invalid = categories.normalize(name or default_category)
+  if invalid then return nil, invalid end
+  local entry = { text = body or text, category = category, kind = kind, done = false }
   if due_at then
     entry.due_at = due_at
     entry.notified = false
   end
   list[#list + 1] = entry
   return save(list, file)
+end
+
+local function stamp(item, day)
+  item.completed_on = day
+  item.completed_at = os.time()
+  item.completion_id = vim.fn.sha256(("%s:%s:%s:%s"):format(
+    vim.fn.getpid(), uv.hrtime(), item.completed_at, item.text))
+end
+
+local archiving = false
+local changed = "清单已变化，请刷新后再试"
+function M.delete(index, snapshot)
+  if archiving then return nil, "正在归档，请稍后再试" end
+  local list, err = read(path())
+  if not list then return nil, err end
+  if not list[index] or not vim.deep_equal(list, snapshot) then return nil, changed end
+  table.remove(list, index)
+  return save(list)
+end
+
+local function archive(day, callback, snapshot, category)
+  if archiving then
+    if snapshot then callback(nil, "正在归档，请稍后再试") end
+    return
+  end
+  local file = path()
+  local list, err = read(file)
+  if not list then return callback(nil, err) end
+  if snapshot and not vim.deep_equal(list, snapshot) then return callback(nil, changed) end
+  local pending, by_id, migrated, seen = {}, {}, false, {}
+  for _, item in ipairs(list) do
+    if item.done then
+      -- Older versions did not record a completion date. Keep these visible for today.
+      if not item.completion_id or not item.completed_on then
+        stamp(item, day)
+        migrated = true
+      end
+      if not require("jieqi.dates").parse(item.completed_on) or type(item.completion_id) ~= "string"
+        or item.completion_id == "" or seen[item.completion_id] then
+        return callback(nil, "完成日期或编号异常")
+      end
+      seen[item.completion_id] = true
+      if (snapshot and categories.matches(item.category, category)) or (not snapshot and item.completed_on < day) then
+        pending[#pending+1] = item
+        by_id[item.completion_id] = item
+      end
+    end
+  end
+  if migrated then
+    local saved, failure = save(list, file)
+    if not saved then return callback(nil, failure) end
+  end
+  if #pending == 0 then return callback(0) end
+  archiving = true
+  require("jieqi.archive").store(pending, function(result, failure)
+    archiving = false
+    if not result then return callback(nil, failure) end
+    -- Re-read after COMMIT so edits made during the asynchronous write survive.
+    local current, read_error = read(file)
+    if not current then return callback(nil, read_error) end
+    local keep = {}
+    for _, item in ipairs(current) do
+      if not vim.deep_equal(by_id[item.completion_id], item) then keep[#keep+1] = item end
+    end
+    local removed = #current - #keep
+    if removed > 0 then
+      local saved, save_error = save(keep, file)
+      if not saved then return callback(nil, save_error) end
+    end
+    callback(removed)
+  end)
+end
+
+function M.archive_before(day, callback)
+  archive(day, callback)
+end
+
+function M.clear_completed(snapshot, callback, category)
+  archive(require("jieqi").current_date(), callback, snapshot, category)
+end
+
+function M.categorize(index, snapshot, category)
+  local list, err = read(path())
+  if not list then return nil, err end
+  if not list[index] or not vim.deep_equal(list, snapshot) then return nil, changed end
+  local value, invalid = categories.normalize(category)
+  if invalid then return nil, invalid end
+  list[index].category = value
+  return save(list)
 end
 
 local function flip(index, expected, file, field)
@@ -166,6 +261,13 @@ local function flip(index, expected, file, field)
   local item = list[index]
   if not item or not vim.deep_equal(expected, item) then return nil, "清单已变化，请刷新后再试" end
   item[field] = not item[field]
+  if field == "done" then
+    if item.done then
+      stamp(item, require("jieqi").current_date())
+    else
+      item.completed_on, item.completed_at, item.completion_id = nil, nil, nil
+    end
+  end
   return save(list, file)
 end
 

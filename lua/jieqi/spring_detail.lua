@@ -26,7 +26,7 @@ function M.frame(view,light,time,w,h,lane)
     cells[i]=c
   end
   local t=time or .3
-  if view.cue=="midnight" then
+  if view.cue=="midnight" and not view.ambient then
     for j,f in ipairs(bursts) do
       local phase=(j*.31+t*.29)%1
       local radius=f[3]*(.30+.70*phase)

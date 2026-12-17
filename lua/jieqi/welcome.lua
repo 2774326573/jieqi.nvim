@@ -2,7 +2,7 @@
 local M = {}
 local calendar,weather = require("jieqi.calendar"),require("jieqi.weather")
 local palettes = {
-  spring = {name="春意安然", bg="#142520", fg="#E1EDDB", muted="#A3BCA7", accent="#B3D4A0"},
+  spring = {name="春花轻舞", bg="#142520", fg="#E1EDDB", muted="#A3BCA7", accent="#B3D4A0"},
   summer = {name="萤火纷飞", bg="#10262D", fg="#E0EFEB", muted="#9BBDBD", accent="#87DBCE"},
   autumn = {name="落叶纷飞", bg="#2B211B", fg="#F2E7D1", muted="#C5AD8D", accent="#F2BD72"},
   winter = {name="雪花纷纷", bg="#19232E", fg="#E7EDF4", muted="#A7B9CE", accent="#CFDFEF"},
@@ -10,9 +10,13 @@ local palettes = {
 local root = vim.fn.fnamemodify(debug.getinfo(1, "S").source:sub(2), ":p:h:h:h")
 local namespace = vim.api.nvim_create_namespace("jieqi-welcome")
 local painted, boards = {}, {}
-local timer, current, effect, epoch, queued
+local arrival=require("jieqi.arrival")
+local air=require("jieqi.wind")
+local timer, current, queued
 local clock_timer
 local focused = true
+local sky_mode="auto"
+local season_names={spring="春",summer="夏",autumn="秋",winter="冬"}
 
 local function allowed_motion()
   local g=vim.g.jieqi_welcome_motion
@@ -25,7 +29,11 @@ end
 
 local function stop_motion()
   if timer and not timer:is_closing() then timer:stop() end
-  current,effect=nil,nil
+  if current and current.started then
+    current.elapsed=math.min(current.duration,current.elapsed+(vim.uv.hrtime()-current.started)/1e9)
+    current.started=nil
+  end
+  current=nil
 end
 
 local function active_board()
@@ -34,34 +42,73 @@ local function active_board()
   if board and board.view.win==vim.api.nvim_get_current_win() then return board end
 end
 
-local function sync_motion()
-  local board=active_board()
-  local next_effect=board and require("jieqi.motion").scene_effect(board.season,weather.light(board.season),board.festival)
-  if board and board.scene and board.scene.near>0 then next_effect=board.scene.id end
-  if not (focused and allowed_motion() and board and next_effect) then
-    stop_motion()
-    return
+-- Keep weather visible behind a popup or in another split on the current tab.
+-- Do not change which window owns the dashboard commands or wall clock.
+local function motion_board()
+  local active=active_board()
+  if active then return active end
+  if vim.bo.filetype=="jieqi_festival_preview" then return end
+  for buf,board in pairs(boards) do
+    local win=board.view.win
+    if board.continuous and vim.api.nvim_win_is_valid(win)
+      and vim.api.nvim_win_get_tabpage(win)==vim.api.nvim_get_current_tabpage()
+      and vim.api.nvim_win_get_buf(win)==buf then return board end
   end
-  if current==board and effect==next_effect then return end
+end
+
+local function draw_board(board)
+  local t
+  if allowed_motion() and board.elapsed then
+    t=board.elapsed
+    if board.started then t=math.min(board.duration,t+(vim.uv.hrtime()-board.started)/1e9) end
+  end
+  local offset=board.continuous and board.sky_offset or nil
+  require("jieqi.canvas").draw(board.view,board.season,namespace,board.festival,t,
+    weather.light(board.season),board.scene,offset,board.sky,board.transition)
+  return t
+end
+
+local function sync_motion()
+  local board=motion_board()
+  if not (allowed_motion() and board) then stop_motion(); return end
+  local sky=board.sky
+  local motion=require("jieqi.motion")
+  local id=motion.scene_effect(board.season,weather.light(board.season),board.festival,sky) or "arrival"
+  if board.scene and board.scene.near>0 then id=board.scene.id end
+  local continuous=(board.scene and board.scene.near>0) or not board.festival or motion.continuous(id,sky)
+  if not focused and not continuous then stop_motion(); return end
+  if current==board and board.effect==id and board.continuous==continuous then return end
   stop_motion()
-  current,effect,epoch=board,next_effect,vim.uv.hrtime()
+  -- An asynchronous forecast can arrive after the character has entered.
+  -- Preserve the entrance clock when only the weather layer changes.
+  if not board.effect then board.elapsed=0 end
+  board.effect,board.continuous=id,continuous
+  if continuous and not board.sky_offset then board.sky_offset=air.offset() end
+  board.duration=continuous and math.huge or arrival.duration(id)
+  if board.elapsed>=board.duration then return end
+  current,board.started=board,vim.uv.hrtime()
   timer=timer or assert(vim.uv.new_timer())
-  local cadence=board.scene and board.scene.near>0 and 125 or 250
-  timer:start(0,cadence,function()
+  local cadence=(continuous or (board.scene and board.scene.near>0)) and 100 or 75
+  timer:start(cadence,cadence,function()
     if queued then return end
     queued=true
     vim.schedule(function()
       queued=false
-      if not current or current~=active_board() or not allowed_motion() or not focused then
+      if not current or current~=motion_board() or not allowed_motion() then
         stop_motion()
         return
       end
-      local t=(vim.uv.hrtime()-epoch)/1e9
-      require("jieqi.canvas").draw(current.view,current.season,namespace,current.festival,t,weather.light(current.season),current.scene)
+      local t=draw_board(current)
+      if t and t>=current.duration then
+        stop_motion()
+      elseif t and t>1.8 and current.sky and current.festival and not (current.scene and current.scene.near>0) then
+        local kind=current.sky.kind
+        local interval=(current.effect=="local_cloud" or kind=="fog" or current.effect=="stars") and 300 or 100
+        if timer:get_repeat()~=interval then timer:set_repeat(interval) end
+      end
     end)
   end)
 end
-
 
 function M.season(iso)
   local y, month = require("jieqi.dates").parse(iso)
@@ -215,7 +262,10 @@ function M.sections()
       local cycle=require("jieqi.festival_cycle")
       local c=require("jieqi").context()
       local season,style=M.season(c.date)
-      boards[dashboard.buf]={ view=dashboard, season=season, festival=c.festival }
+      -- Snacks rebuilds the dashboard each second. Keep the playhead on the buffer.
+      local board=boards[dashboard.buf] or {transition={}}
+      boards[dashboard.buf]=board
+      board.view,board.season,board.festival=dashboard,season,c.festival
       theme_window(dashboard,style)
       local clock,t=weather.clock()
       boards[dashboard.buf].clock=clock
@@ -228,7 +278,8 @@ function M.sections()
       if vim.g.jieqi_shichen==1 then
         clock_text=clock_text.." · "..require("jieqi.landscape").shichen(t)
       end
-      local head={"节 序",style.name,c.date,calendar.lunar_label(c.date),clock_text}
+      local title=season=="summer" and not weather.light(season).dark and "夏日飞鸟" or style.name
+      local head={"节 序",title,c.date,calendar.lunar_label(c.date),clock_text}
       local wide=is_wide(dashboard)
       if not wide then
         for _, line in ipairs(calendar.week(c.date)) do head[#head+1]=line end
@@ -242,6 +293,14 @@ function M.sections()
       if not has_trad_scene and intl_day then
         boards[dashboard.buf].scene=international.view(c.date,calendar_t)
         scene=boards[dashboard.buf].scene
+      end
+      -- Keep dedicated holiday artwork intact. The two winter illustrations
+      -- have their own outdoor masks for local weather.
+      local special=scene and scene.near>0 and scene.id or c.festival
+      board.sky=nil
+      if not special or special=="winter_solstice" or special=="christmas" then
+        board.sky=weather.sky(sky_mode)
+        if board.sky then head[2]=season_names[season].." · "..board.sky.title end
       end
       if c.festival then
         local fest=require("jieqi.palette").themes[c.festival]
@@ -299,6 +358,16 @@ function M.attach(snacks)
       end))
     end
   end
+  -- Only an explicit switch back on replays a finished entrance.
+  local function set_motion(enabled)
+    vim.g.jieqi_welcome_motion=enabled and 1 or 0
+    local board=active_board()
+    if board then
+      if enabled then board.effect=nil end
+      redraw()
+    end
+    sync_motion()
+  end
   local saved=require("jieqi.state").read("welcome")
   if saved and type(saved.motion)=="boolean" and vim.g.jieqi_welcome_motion==nil then
     vim.g.jieqi_welcome_motion=saved.motion and 1 or 0
@@ -307,6 +376,22 @@ function M.attach(snacks)
   if saved and type(saved.international)=="boolean" and vim.g.jieqi_international==nil then
     vim.g.jieqi_international=saved.international and 1 or 0
   end
+  sky_mode=saved and saved.sky=="season" and "season" or "auto"
+  local function set_sky(mode)
+    if mode~="auto" and mode~="season" then return nil,"请选择 auto 或 season" end
+    local state=require("jieqi.state")
+    local prefs=state.read("welcome") or {}
+    prefs.sky=mode
+    local ok,err=state.write("welcome",prefs)
+    if not ok then return nil,err end
+    sky_mode=mode
+    redraw()
+    return true
+  end
+  vim.api.nvim_create_user_command("JieqiSky",function(args)
+    local ok,err=set_sky(args.args)
+    if not ok then vim.notify(err,vim.log.levels.WARN) end
+  end,{nargs=1,force=true,complete=function() return {"auto","season"} end})
   weather.commands(redraw)
   vim.api.nvim_create_user_command("JieqiSettings",function()
     require("jieqi.settings").open({
@@ -321,13 +406,13 @@ function M.attach(snacks)
         vim.g.jieqi_international=value and 1 or 0
         redraw()
       end,
-      set_motion=function(enabled)
-        vim.g.jieqi_welcome_motion=enabled and 1 or 0
-        if active_board() then snacks.dashboard.update() end
-        sync_motion()
-      end,
+      set_motion=set_motion,
+      sky=function() return sky_mode end, set_sky=set_sky,
     })
   end,{force=true})
+  vim.api.nvim_create_user_command("JieqiFestival",function(args)
+    require("jieqi.festival_preview").open(args.args,allowed_motion())
+  end,{nargs="?",force=true,complete=function() return require("jieqi.festival_preview").names() end})
   vim.api.nvim_create_user_command("JieqiCalendar",function()
     local date=require("jieqi").context().date
     local lines={date,calendar.lunar_label(date),""}
@@ -351,13 +436,13 @@ function M.attach(snacks)
     boards[event.buf]=nil
   end})
   vim.api.nvim_create_autocmd("User",{group=group,pattern="SnacksDashboardUpdatePost",callback=function()
+    sync_motion()
     for buf,board in pairs(boards) do
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
         and vim.api.nvim_win_get_buf(board.view.win)==buf then
-        require("jieqi.canvas").draw(board.view,board.season,namespace,board.festival,nil,weather.light(board.season),board.scene)
+        draw_board(board)
       end
     end
-    sync_motion()
     sync_clock()
     if active_board() then
       weather.refresh(redraw)
@@ -375,7 +460,7 @@ function M.attach(snacks)
   end})
   vim.api.nvim_create_autocmd({"WinLeave","BufLeave","FocusLost"},{group=group,callback=function(event)
     if event.event=="FocusLost" then focused=false end
-    stop_motion()
+    if not current or not current.continuous then stop_motion() end
     stop_clock()
   end})
   vim.api.nvim_create_autocmd("FocusGained",{group=group,callback=function()
@@ -390,9 +475,7 @@ function M.attach(snacks)
     clock_timer=nil
   end})
   vim.api.nvim_create_user_command("JieqiMotion",function()
-    vim.g.jieqi_welcome_motion=allowed_motion() and 0 or 1
-    if active_board() then snacks.dashboard.update() end
-    sync_motion()
+    set_motion(not allowed_motion())
   end,{force=true})
   vim.api.nvim_create_autocmd("User",{group=group,pattern="JieqiDateChanged",callback=function()
     if vim.bo.filetype=="snacks_dashboard" then snacks.dashboard.update() end

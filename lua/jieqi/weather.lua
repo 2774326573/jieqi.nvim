@@ -39,7 +39,7 @@ local descriptions={[0]="晴",[1]="大致晴朗",[2]="多云",[3]="阴",[45]="�
  [51]="小毛毛雨",[53]="毛毛雨",[55]="浓毛毛雨",[56]="冻毛毛雨",[57]="强冻毛毛雨",
  [61]="小雨",[63]="中雨",[65]="大雨",[66]="冻雨",[67]="强冻雨",
  [71]="小雪",[73]="中雪",[75]="大雪",[77]="米雪",[80]="小阵雨",[81]="阵雨",[82]="强阵雨",
- [85]="阵雪",[86]="强阵雪",[95]="雷雨",[96]="雷雨伴冰雹",[99]="强雷雨伴冰雹"}
+ [85]="阵雪",[86]="强阵雪",[95]="雷雨",[96]="雷雨伴冰雹",[97]="强雷雨",[99]="强雷雨伴冰雹"}
 local function rounded(val)
   if type(val)=="number" and val==val and math.abs(val)<1000 then return ("%.0f"):format(val) end
 end
@@ -64,6 +64,10 @@ function M.parse(obj)
   local day=type(d.time)=="table" and type(d.time[1])=="string"
     and d.time[1]:match("^%d%d%d%d%-%d%d%-%d%d$") or nil
   return {condition=descriptions[c.weather_code] or "天气未知", temp=t,
+    code=descriptions[c.weather_code] and c.weather_code or nil,
+    speed=valid_coord(c.wind_speed_10m,500) and math.max(0,c.wind_speed_10m) or nil,
+    direction=valid_coord(c.wind_direction_10m,360) and c.wind_direction_10m or nil,
+    cover=valid_coord(c.cloud_cover,100) and c.cloud_cover/100 or nil,
     day=day, rise=solar_time(d.sunrise,day), set=solar_time(d.sunset,day),
     offset=offset_seconds(obj.utc_offset_seconds),
     feels=rounded(c.apparent_temperature),humidity=rounded(c.relative_humidity_2m),
@@ -73,14 +77,35 @@ local function offline()
   local v=tostring(vim.env.NVIM_OFFLINE or ""):lower()
   return v=="1" or v=="true" or v=="yes"
 end
+local curl_errors={
+  [5]="代理解析失败",[6]="天气域名解析失败",[7]="天气服务连接失败",
+  [18]="天气数据不完整",[28]="天气请求超时",[35]="天气加密连接失败",
+  [52]="天气服务无响应",[55]="天气请求发送失败",[56]="天气连接中断",
+  [60]="天气证书验证失败",[63]="天气响应过大",
+}
 local function request(url,cb)
   if vim.fn.executable("curl")~=1 then cb(nil,"找不到 curl");return end
   local ok=pcall(vim.system,{"curl","-q","--fail","--silent","--show-error","--proto","=https",
-    "--connect-timeout","3","--max-time","7","--max-filesize","131072",url},{text=true},function(result)
+    "--connect-timeout","6","--max-time","12","--max-filesize","131072",
+    "--write-out","\\n%{http_code}",url},{text=true},function(result)
     vim.schedule(function()
-      local valid, d=pcall(vim.json.decode,result.stdout or "")
-      if result.code~=0 or not valid or type(d)~="table" or d.error then cb(nil,"天气服务暂不可用")
-      else cb(d) end
+      -- Keep the status separate from the JSON. Never print URLs or raw stderr.
+      local body=result.stdout or ""
+      local status=tonumber(body:match("\n(%d%d%d)$"))
+      if status then body=body:sub(1,-5) end
+      if status==429 then return cb(nil,"天气请求受限 (HTTP 429)") end
+      if status and status>=400 then
+        return cb(nil,"天气服务错误 (HTTP "..status..")",status==408 or status>=500)
+      end
+      if result.code~=0 then
+        local code=result.code
+        return cb(nil,curl_errors[code] or ("天气请求失败 (curl "..code..")"),
+          curl_errors[code]~=nil and code~=60 and code~=63)
+      end
+      local valid,d=pcall(vim.json.decode,body)
+      if not valid or type(d)~="table" then return cb(nil,"天气数据格式异常",true) end
+      if d.error then return cb(nil,"天气服务拒绝请求") end
+      cb(d)
     end)
   end)
   if not ok then cb(nil,"无法启动天气请求") end
@@ -89,24 +114,38 @@ function M.refresh(redraw, force)
   local config=get_config()
   if not config or config.enabled==false or offline() or S.busy or (not force and (S.next_at or 0)>os.time()) then return end
   S.busy=true
-  S.next_at=os.time()+1800
   local url=("https://api.open-meteo.com/v1/forecast?latitude=%.3f&longitude=%.3f"):format(config.latitude,config.longitude)
-    .."&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code"
+    .."&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m,wind_direction_10m,cloud_cover"
     .."&daily=temperature_2m_max,temperature_2m_min,sunrise,sunset&timezone=auto&forecast_days=1"
-  request(url,function(result,err)
+  local function fetch(retried)
     if S.config~=config then return end
-    S.busy=false
-    local parsed=M.parse(result)
-    if parsed then
-      S.weather=parsed; S.error=nil
-      local now=os.time()
-      if parsed.offset then
-        local until_midnight=86400-(now+parsed.offset)%86400
+    if offline() then S.busy=false;return end
+    request(url,function(result,err,transient)
+      if S.config~=config then return end
+      local parsed=M.parse(result)
+      if parsed then
+        S.weather,S.error,S.failures=parsed,nil,0
+        local now=os.time()
+        local until_midnight=parsed.offset and 86400-(now+parsed.offset)%86400 or 86400
         S.next_at=now+math.min(1800,until_midnight)
+      else
+        transient=transient or result~=nil
+        -- Only the first transient failure gets a fast retry. Keep the busy
+        -- flag set so dashboard ticks cannot launch concurrent requests.
+        if transient and not retried and (S.failures or 0)==0 then
+          S.error=(err or "未返回温度").."，正在重试"
+          vim.defer_fn(function() fetch(true) end,1500)
+          return
+        end
+        S.failures=math.min(3,(S.failures or 0)+1)
+        S.error=err or "未返回温度"
+        S.next_at=os.time()+(transient and ({30,90,300})[S.failures] or 300)
       end
-    else S.error=err or "未返回温度"; S.next_at=os.time()+300 end
-    if redraw then vim.schedule(redraw) end
-  end)
+      S.busy=false
+      if redraw then vim.schedule(redraw) end
+    end)
+  end
+  fetch(false)
 end
 local MONTHS={jan=1,feb=2,mar=3,apr=4,may=5,jun=6,jul=7,aug=8,sep=9,oct=10,nov=11,dec=12}
 local function days_from_civil(y,m,d)
@@ -193,6 +232,13 @@ function M.phase(now)
   if math.abs(t-a)<=25 then return "dawn",math.max(0,math.min(1,(t-a+25)/50)) end
   if math.abs(t-b)<=25 then return "dusk",math.max(0,math.min(1,(t-b+25)/50)) end
   return t>a and t<b and "day" or "night"
+end
+function M.sky(mode)
+  if mode=="season" then return nil end
+  local cfg=get_config()
+  if not cfg or cfg.enabled==false or offline() then return nil end
+  -- Never invent snowfall while waiting for an enabled city's first forecast.
+  return require("jieqi.sky").profile(S.weather)
 end
 function M.lines(now)
   local config=get_config()

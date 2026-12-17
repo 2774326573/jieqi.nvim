@@ -1,5 +1,6 @@
 -- Welcome-page only: render a two-pixel-high landscape per terminal cell.
 local M = {}
+local arrival=require("jieqi.arrival")
 
 local landscape,front,motion=require("jieqi.landscape"),require("jieqi.foreground"),require("jieqi.motion")
 local street=require("jieqi.lantern_street")
@@ -24,7 +25,7 @@ function M.ranges(width, line)
   return ranges
 end
 
-function M.draw(dashboard, season, namespace, festival, time, light, view)
+function M.draw(dashboard, season, namespace, festival, time, light, view, sky_offset, sky, transition)
   local buf,win=dashboard.buf,dashboard.win
   local width,height=vim.api.nvim_win_get_width(win),vim.api.nvim_win_get_height(win)
   vim.api.nvim_buf_clear_namespace(buf,marks,0,-1)
@@ -32,8 +33,9 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
   light=light or landscape.light(season,"12:00")
   local pal=landscape.palette(season,light)
   local back=landscape.sample(season,light,width,height*2)
+  local sky_time=time and time+(sky_offset or 0)
   local active=view and view.near>0
-  local lane,offset
+  local lane,offset,detail
   local fine=active and view.id=="spring_festival" and not view.international and view.near>.53
     and vim.fn.strdisplaywidth("⣿")==1
   local dots,inks
@@ -42,14 +44,36 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
     local renderer=view.international and international
       or (view.id=="lantern_festival" and street or close)
     vim.list_extend(pal,renderer.palette(view,light))
-    lane=renderer.sample(view,light,time,fine)
+    -- Elapsed time drives one entrance. The per-board seed only changes the
+    -- choice of destinations, stride, pauses and phase of the scenery.
+    view=vim.tbl_extend("force",view,{sky=sky,snow_time=sky_time,ambient=sky_time,
+      actor_time=time,actor_seed=sky_offset or 0})
+    lane,view.props=renderer.sample(view,light,nil,fine)
+    detail=require("jieqi.festival_pixels").frame(view,light,pal,width,height*2)
     if fine then
-      dots=spring_detail.frame(view,light,time,width,height,lane)
+      dots=spring_detail.frame(view,light,sky_time,width,height,lane)
       inks=spring_detail.colors()
     end
   end
-  local moving=not active and time and motion.frame(motion.scene_effect(season,light,festival),time,width,height*2) or {}
-  local foreground=not active and front.frame(festival,time,width,height*2) or {}
+  if sky and not active then
+    back=require("jieqi.sky").landscape(sky,sky_time or 0,width,height*2,pal,light,back,street.mix)
+  end
+  local effect=not active and time and motion.scene_effect(season,light,festival,sky)
+  local moving=effect and motion.frame(effect,sky_time,width,height*2,sky) or {}
+  if effect=="spring_petals" then pal[15],pal[17]="#E799AC","#FFE2E7" end
+  if effect=="summer_fireflies" then pal[15],pal[17]="#B5C95F","#FAFF9C" end
+  if effect=="local_rain" then pal[15],pal[17],pal[16]="#7896B0","#C2DCEC","#F5F8FE" end
+  if effect=="winter_snow" or effect=="winter_solstice" then
+    pal[15],pal[17],pal[16]="#94B4D1","#D1EBFF","#FFFFFF"
+  end
+  local foreground=not active and front.frame(festival,nil,width,height*2) or {}
+  if not active and time and not festival then
+    local roles={D=25,R=26,G=27,S=28,W=29,B=30}
+    vim.list_extend(pal,{"#182039","#F34243","#FFC548","#FFD4A5","#FFFFFF","#4186C8"})
+    arrival.mascot(time,width,height*2,function(x,y,ink)
+      if x>=0 and x<width and y>=0 and y<height*2 then foreground[y*width+x]=roles[ink] or ink end
+    end,sky_offset)
+  end
   local function pixel(x,y)
     local at=y*width+x
     if active then
@@ -58,7 +82,10 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
       -- ridge is still visible in the farthest part of the approach.
       local threshold=(1-v)*.74+(1-math.abs(u-.5)*2)*.19
       local weight=view.near>=1 and 6 or math.max(0,math.min(6,math.floor(((view.near-threshold)/.21+.5)*6+.5)))
-      if weight==6 then return offset+lane(u,v) end
+      if weight==6 then
+        local role=lane(u,v)
+        return detail(x,y,role) or offset+role
+      end
       if weight>0 then
         local land,object=back(x,y),lane(u,v)
         local role=100+((land-1)*24+(object-1))*5+weight
@@ -68,10 +95,18 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
     end
     return foreground[at] or moving[at] or back(x,y)
   end
+  local frame,fade
+  if transition then
+    if active and time then
+      frame,fade=require("jieqi.festival_transition").begin(transition,view,width,height)
+    else
+      transition.frame,transition.from,transition.width=nil,nil,nil
+    end
+  end
   local glyph=vim.fn.strdisplaywidth("▀")==1 and "▀" or " "
   local key=table.concat(pal)..(inks and table.concat(inks) or "")
   local cache=palette_cache[namespace]
-  if not cache or cache.key~=key then
+  if fade or not cache or cache.key~=key then
     cache={key=key,pairs={}}
     palette_cache[namespace]=cache
   end
@@ -101,9 +136,19 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
           fg=inks[dot.ink]
           if up~=down then bg=street.mix(pal[up],pal[down],.5) end
         end
+        if frame then
+          local at=2*(row*width+x)
+          if fade then
+            name,fg,bg=fade(at,fg,bg)
+            if not dot then char=fg==bg and " " or glyph end
+          end
+          frame[at],frame[at+1]=fg,bg
+        end
         if not cache.pairs[name] then
-          vim.api.nvim_set_hl(namespace,name,{fg=fg,bg=bg})
-          cache.pairs[name]=true
+          local spec={fg=fg,bg=bg}
+          vim.api.nvim_set_hl(namespace,name,spec)
+          cache.pairs[name]=spec
+          cache.first=cache.first or name
         end
         local prev=chunks[#chunks]
         if prev and prev[2]==name then prev[1]=prev[1]..char
@@ -115,6 +160,11 @@ function M.draw(dashboard, season, namespace, festival, time, light, view)
         })
       end
     end
+  end
+  -- Neovim occasionally rebuilds its attribute table in the middle of a
+  -- large colour change. Reapply the current frame before it is displayed.
+  if cache.first and not vim.api.nvim_get_hl(namespace,{name=cache.first,link=false}).fg then
+    for name,spec in pairs(cache.pairs) do vim.api.nvim_set_hl(namespace,name,spec) end
   end
 end
 return M

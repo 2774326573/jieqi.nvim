@@ -1,6 +1,7 @@
 local M = {}
 local dates, palette, tasks = require("jieqi.dates"), require("jieqi.palette"), require("jieqi.tasks")
 local ui = {}
+local categories = require("jieqi.category")
 local ns = vim.api.nvim_create_namespace("jieqi-list")
 local function notify(err) vim.notify(tostring(err), vim.log.levels.WARN, { title = "节序" }) end
 
@@ -21,7 +22,7 @@ local function format_item_line(item, now)
   local mark = item.done and "x" or " "
   local suffix = timer and ("  [" .. timer.label .. "]") or ""
   local hl = item.done and "JieqiMuted" or (timer and timer.hl or nil)
-  return "  [" .. mark .. "] " .. item.text .. suffix, hl
+  return "  [" .. mark .. "] " .. (item.category and ("#" .. item.category .. "  ") or "") .. item.text .. suffix, hl
 end
 
 local function render(state)
@@ -83,14 +84,16 @@ local function render(state)
     end
     if #upcoming > 0 then title("近期亲友纪念日"); for _, l in ipairs(upcoming) do line(l) end; line() end
     line("  t  新建任务    a  新建待办    T  设置计时    Enter  切换完成", "JieqiMuted")
-    line("  !  标记重要    r  刷新        q  关闭清单", "JieqiMuted")
+    line("  !  标记重要    d  删除当前    D  归档清空已完成", "JieqiMuted")
+    line("  c  修改分类    F  筛选分类    H  归档查询    r  刷新    q  关闭", "JieqiMuted")
+    if state.category then line("  当前分类  #" .. state.category .. "    R  显示全部", "JieqiHeading") end
     if list then
       local sections = { { "重要事项", false, nil, true }, { "任务", false, "task", false }, { "待办", false, "todo", false }, { "已完成", true } }
       for _, sec in ipairs(sections) do
         line(); title(sec[1])
         local n = 0
         for i, item in ipairs(list) do
-          if item.done == sec[2] and (not sec[3] or item.kind == sec[3])
+          if categories.matches(item.category, state.category) and item.done == sec[2] and (not sec[3] or item.kind == sec[3])
             and (sec[4] == nil or (item.important == true) == sec[4]) then
             local text_line, hl = format_item_line(item, now)
             line(text_line, hl)
@@ -102,7 +105,7 @@ local function render(state)
     end
   end
   if err then line("  无法读取本机清单：" .. tostring(err), "DiagnosticError") end
-  state.items = items
+  state.items, state.snapshot = items, list
   vim.bo[buf].modifiable = true
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.bo[buf].modifiable = false
@@ -172,8 +175,52 @@ function M.open(kind)
       end)
     end)
   else
-    map("t", "新建任务", function() require("jieqi.prompt").add_item("task", refresh_views) end)
-    map("a", "新建待办", function() require("jieqi.prompt").add_item("todo", refresh_views) end)
+    map("c", "修改分类", function()
+      local row = state.items[vim.api.nvim_win_get_cursor(0)[1]]
+      if not row then return notify("请将光标移到任务或待办上") end
+      local snapshot = state.snapshot
+      categories.edit(row.expected.category, function(value)
+        if not vim.api.nvim_buf_is_valid(buf) then return end
+        local ok, err = tasks.categorize(row.index, snapshot, value)
+        if not ok then notify(err) end
+        refresh_views()
+      end)
+    end)
+    local function filter(value)
+      if not vim.api.nvim_buf_is_valid(buf) then return end
+      state.category = value
+      render(state)
+      fit(state)
+    end
+    map("F", "筛选分类", function() categories.choose(state.snapshot or {}, filter) end)
+    map("R", "显示所有分类", function() filter(nil) end)
+    map("d", "删除当前事项", function()
+      local row = state.items[vim.api.nvim_win_get_cursor(0)[1]]
+      if not row then return notify("请将光标移到任务或待办上") end
+      local snapshot = state.snapshot
+      require("jieqi.prompt").confirm("删除当前事项？此操作不可撤销", row.expected.text, function()
+        local ok, err = tasks.delete(row.index, snapshot)
+        if not ok then notify(err) end
+        refresh_views()
+      end)
+    end)
+    map("D", "归档并清空已完成", function()
+      local snapshot, count, category = state.snapshot, 0, state.category
+      for _, item in ipairs(snapshot or {}) do
+        if item.done and categories.matches(item.category, category) then count = count + 1 end
+      end
+      if count == 0 then return notify("没有已完成的事项") end
+      require("jieqi.prompt").confirm("归档并清空已完成？",
+        ("%s · 共 %d 项，归档后可按 H 查看。"):format(category or "全部分类", count), function()
+          tasks.clear_completed(snapshot, function(removed, err)
+            if not removed then notify(err) end
+            refresh_views()
+          end, category)
+        end)
+    end)
+    map("H", "查看完成记录", function() require("jieqi.archive").open(state.category and ("#" .. state.category)) end)
+    map("t", "新建任务", function() require("jieqi.prompt").add_item("task", refresh_views, state.category) end)
+    map("a", "新建待办", function() require("jieqi.prompt").add_item("todo", refresh_views, state.category) end)
     local function act(fn)
       local row = state.items[vim.api.nvim_win_get_cursor(0)[1]]
       if not row then return end

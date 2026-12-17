@@ -7,8 +7,41 @@ local function close_win(win)
   end
 end
 
+-- Only an explicit y confirms. Enter and closing the window are safe defaults.
+function M.confirm(title, subject, on_yes)
+  local parent = vim.api.nvim_get_current_win()
+  local parent_buf = vim.api.nvim_get_current_buf()
+  local buf = vim.api.nvim_create_buf(false, true)
+  vim.bo[buf].bufhidden = "wipe"
+  local width = math.max(1, math.min(64, vim.o.columns - 6))
+  local height = math.max(1, math.min(5, vim.o.lines - 4))
+  local lines = { "", "  " .. subject, "", "  y 确认    n / Esc 取消", "" }
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.bo[buf].modifiable = false
+  local win = vim.api.nvim_open_win(buf, true, {
+    relative = "editor", style = "minimal", border = "rounded", zindex = 150,
+    title = " " .. title .. " ", title_pos = "center", width = width, height = height,
+    row = math.max(0, math.floor((vim.o.lines - height) / 2) - 1),
+    col = math.max(0, math.floor((vim.o.columns - width) / 2) - 1),
+  })
+  vim.wo[win].wrap = false
+  vim.api.nvim_buf_add_highlight(buf, -1, "WarningMsg", 3, 0, -1)
+  local function finish(yes)
+    close_win(win)
+    if vim.api.nvim_win_is_valid(parent) and vim.api.nvim_win_get_buf(parent) == parent_buf then
+      vim.api.nvim_set_current_win(parent)
+      if yes then on_yes() end
+    end
+  end
+  local opts = { buffer = buf, silent = true, nowait = true }
+  vim.keymap.set("n", "y", function() finish(true) end, opts)
+  for _, k in ipairs({ "n", "q", "<Esc>", "<CR>" }) do
+    vim.keymap.set("n", k, function() finish(false) end, opts)
+  end
+end
+
 local function text_float(opts, on_submit)
-  if vim.o.columns < 36 or vim.o.lines < 10 then
+  if #vim.api.nvim_list_uis() == 0 or vim.o.columns < 36 or vim.o.lines < 10 then
     vim.ui.input({ prompt = opts.fallback_prompt or "输入：", default = opts.default or "" }, function(val)
       if val ~= nil then on_submit(val) end
     end)
@@ -25,6 +58,7 @@ local function text_float(opts, on_submit)
 
   local width = math.min(opts.width or 54, vim.o.columns - 6)
   local win_opts = {
+    zindex = 150,
     relative = "editor",
     style = "minimal",
     border = "rounded",
@@ -62,6 +96,10 @@ local function text_float(opts, on_submit)
   end
   vim.keymap.set("n", "q", function() finish(false) end, { buffer = buf, silent = true, nowait = true })
   vim.cmd("startinsert!")
+end
+
+function M.field(title, default, footer, cb)
+  text_float({ title=title, default=default, width=76, fallback_prompt=title .. "：", footer=footer }, cb)
 end
 
 --- 引导式倒计时选择浮窗（支持快捷档位或自定义分钟/时刻输入）
@@ -153,13 +191,13 @@ function M.pick_timer(opts, on_done)
 end
 
 --- 两步引导式新建任务 / 待办浮窗
-function M.add_item(kind, on_created)
+function M.add_item(kind, on_created, category)
   local label = kind == "task" and "任务" or "待办"
   if #vim.api.nvim_list_uis() == 0 or vim.o.columns < 36 or vim.o.lines < 10 then
     vim.ui.input({ prompt = label .. "：" }, function(raw)
       local text = vim.trim(raw or "")
       if text == "" then return end
-      local ok, err = tasks.add(text, kind)
+      local ok, err = tasks.add(text, kind, nil, nil, category)
       if not ok then
         vim.notify(tostring(err), vim.log.levels.WARN, { title = "节序" })
         return
@@ -169,8 +207,8 @@ function M.add_item(kind, on_created)
     return
   end
   text_float({
-    title = "节序 · 新建" .. label .. " (1/2)",
-    footer = "输入" .. label .. "内容 · Enter 下一步 · Esc 取消",
+    title = "节序 · 新建" .. label .. (category and " #" .. category or "") .. " (1/2)",
+    footer = "可选 #工作/Qt 内容 · Enter 下一步 · Esc 取消",
     fallback_prompt = label .. "：",
   }, function(raw)
     local text = vim.trim(raw or "")
@@ -180,7 +218,7 @@ function M.add_item(kind, on_created)
       subject = text,
       allow_clear = false,
     }, function(due_at)
-      local ok, err = tasks.add(text, kind, nil, due_at)
+      local ok, err = tasks.add(text, kind, nil, due_at, category)
       if not ok then
         vim.notify(tostring(err), vim.log.levels.WARN, { title = "节序" })
         return

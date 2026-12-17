@@ -2,7 +2,7 @@
 local M={}
 local tau=math.pi*2
 local effects={}
-function M.frame(id,t,w,h)
+function M.frame(id,t,w,h,sky)
   local pixels={}
   local effect=effects[id]
   if not effect then return pixels end
@@ -17,7 +17,7 @@ function M.frame(id,t,w,h)
       end
     end
   end
-  effect(t,w,h,pixel,disk)
+  effect(t,w,h,pixel,disk,sky)
   return pixels
 end
 function M.supports(id) return effects[id]~=nil end
@@ -47,13 +47,6 @@ effects.lantern_festival=function(t,w,h,px,disk)
     px(cx,y+math.max(3,h*.05),9)
   end
 end
-effects.qingming=function(t,w,h,px)
-  for i=1,math.floor(w/3) do
-    local y=(i*19+t*h*.42)%h
-    local x=(i*43-y*.28)%w
-    px(x,y,7); px(x-.5,y+1,5)
-  end
-end
 effects.dragon_boat=function(t,w,h,px,disk)
   local x=((t*.11+.13)%1.27-.13)*w
   local y=(.88+.012*math.sin(t*4))*h
@@ -81,55 +74,131 @@ effects.mid_autumn=function(t,w,h,_,disk)
   disk(.85*w,y,math.max(2,w*.035),math.max(2,h*.067),9)
   disk(.858*w,y+h*.012,math.max(1,w*.018),math.max(1,h*.031),7)
 end
-effects.double_ninth=function(t,w,h,px)
-  for i=1,24 do
-    local y=(i*23+t*h*.18)%h
-    local x=(i*47+math.sin(t*1.5+i)*w*.06+y*.30)%w
-    px(x,y,9); px(x+1,y+1,8)
+local air=require("jieqi.wind")
+local snow=require("jieqi.snow")
+local arrival=require("jieqi.arrival")
+local noise,drift=air.noise,air.drift
+local sin,floor=math.sin,math.floor
+
+function M.scene_effect(season,light,festival,sky)
+  if M.supports(festival) and not (sky and festival=="winter_solstice") then return festival end
+  if sky then
+    if sky.kind=="snow" then return "winter_snow" end
+    if sky.kind=="rain" or sky.kind=="storm" then return "local_rain" end
+    if sky.kind=="waiting" or sky.kind=="fog" or (sky.kind=="cloud" and sky.cover>=.9) then return "local_"..sky.kind end
+    if season=="winter" then return sky.kind=="clear" and (light.dark and "stars" or "birds") or "local_cloud" end
   end
-end
-effects.winter_solstice=function(t,w,h,px)
-  for i=1,math.floor(w/2) do
-    local y=(i*29+t*(5+i%7))%h
-    local x=(i*53+math.sin(t+i)*3+y*.12)%w
-    px(x,y,7)
-    if i%8==0 then px(x+1,y,7);px(x,y+1,7) end
-  end
-end
-function M.scene_effect(season,light,festival)
-  if M.supports(festival) then return festival end
-  if season=="summer" and light.dark and not light.dawn then return "summer_fireflies" end
-  -- After local midnight it is still summer night; fade out when dawn begins.
-  if season=="summer" and light.dark and light.glow<.3 then return "summer_fireflies" end
+  if season=="spring" then return "spring_petals" end
+  if season=="summer" then return light.dark and "summer_fireflies" or "birds" end
   if season=="autumn" then return "autumn_leaves" end
   if season=="winter" then return "winter_snow" end
 end
-effects.summer_fireflies=function(t,w,h,px)
-  for i=1,22 do
-    local x=(i*67%139)/139
-    local drift=math.sin(t*.53+i*.9)*1.8
-    local y=.68+(i*31%41)/180+math.sin(t*.67+i)*.025
-    local flash=math.sin(t*1.35+i*1.71)
-    if flash>.45 then px(x*w+drift,y*h,flash>.88 and 13 or 14) end
-  end
-end
-effects.autumn_leaves=function(t,w,h,px)
-  for i=1,math.max(8,math.floor(w*.16)) do
-    local y=(i*31+t*(3+i%5))%(h*.84)
-    local x=(i*53+y*.56+math.sin(t*1.2+i)*2)%w
-    local c=i%3==0 and 9 or 15
-    px(x,y,c)
-    if i%3~=0 then px(x+1,y+(math.sin(t+i)>.25 and 1 or 0),i%2==0 and 14 or 15) end
-  end
-end
-effects.winter_snow=function(t,w,h,px)
-  for i=1,math.max(10,math.floor(w*.34)) do
-    local close=i%6==0
-    local y=(i*23+t*(close and 2.8 or 4+i%4))%h
-    local x=(i*47+math.sin(t*.62+i)*(close and 3 or 1.1)+y*.10)%w
-    px(x,y,close and 16 or 17)
-    if close then px(x+1,y,16); px(x,y+1,17) end
-  end
-end
-return M
 
+function M.continuous(id,sky)
+  if sky then
+    if sky.kind=="clear" and (id=="winter_solstice" or id=="christmas") then return false end
+    return sky.kind~="waiting"
+  end
+  return snow.active(id) or id=="spring_petals" or id=="summer_fireflies"
+    or id=="birds" or id=="autumn_leaves"
+end
+
+-- Petals glide, while heavier leaves tumble. Change shape and colour per flight.
+local function foliage(t,w,h,px,sky,petal)
+  local gust=.074*drift(t/4.8,85)+.034*drift(t/2.3,342)
+  local wind=sky and sky.wind or .32
+  for i=1,math.min(84,math.max(18,floor(w*.34))) do
+    local depth=noise(i+24)
+    local duration=(petal and 15 or 11)/(1+depth)
+    local age=t/duration+noise(i+97)
+    local p=age%1
+    local seed=i*173.1+floor(age)*39.7
+    local phase=noise(seed)*tau+p*(12+noise(seed+13)*10)
+    local x=noise(seed+2)*1.34-.17+(gust+.25*wind*(p-.5)+.027*sin(phase))*(.54+depth)
+    local y=1.14*p-.07+.016*sin(phase*1.7)
+    if noise(seed+61)>.2+.18*drift((t-p*duration)/6.2,455) then
+      local face=sin(phase*1.54)
+      local ink=face>0 and (petal and 17 or 9) or 15
+      px(x*w,y*h,ink)
+      if depth>.52 and math.abs(face)>.33 then
+        px(x*w+(face>0 and 1 or -1),y*h+1,15)
+        if not petal then px(x*w,y*h+1,ink) end
+      end
+    end
+  end
+end
+effects.spring_petals=function(t,w,h,px,_,sky) foliage(t,w,h,px,sky,true) end
+effects.autumn_leaves=function(t,w,h,px,_,sky) foliage(t,w,h,px,sky,false) end
+
+effects.summer_fireflies=function(t,w,h,px)
+  for i=1,math.max(18,floor(w*.26)) do
+    local x=noise(i+11)+.061*drift(t/3.8,i*52)+.013*sin(t*1.41+i)
+    local y=.61+noise(i+124)*.29+.045*drift(t/2.8,i*53+222)
+    local glow=sin(t*(1.24+noise(i)*1.93)+i*2.41)+.53*drift(t/4.1,i*128)
+    if glow>.19 then px(x*w,y*h,glow>.84 and 17 or 15) end
+  end
+end
+effects.birds=function(t,w,h,px,_,sky)
+  for i=1,4 do
+    local age=t/(14+noise(i+39)*10)+i*.618
+    local seed=floor(age)*79+i
+    local x=age%1*1.2-.1
+    if (sky and sky.wind<-.1) or (not sky and noise(seed+62)<.5) then x=1-x end
+    local y=(.10+.24*noise(seed+34)+.027*sin(age*11+i))*h
+    local wing=sin(t*(3.6+noise(seed)*2)+i)>.25 and -1 or 0
+    px(x*w,y,18);px(x*w-1,y+wing,18);px(x*w+1,y+wing,18)
+  end
+end
+effects.stars=function(t,w,h,px)
+  for i=1,24 do
+    if drift(t/(1.2+noise(i)),23*i)>.26 then px(noise(i+73)*w,noise(i+45)*h*.32,16) end
+  end
+end
+effects.local_rain=function(t,w,h,px,_,sky)
+  require("jieqi.sky").rain(sky,t,math.min(220,math.max(28,w*h/83)),function(x,y,depth,slope)
+    local len=math.floor(1+depth*2.8+sky.amount)
+    for i=0,len-1 do
+      px(x*w-i*slope*w/h,y*h-i,i==0 and depth>.53 and 17 or 15)
+    end
+  end)
+  -- A small fork in the distant sky, without a full-screen flash.
+  local cycle=floor(t/14)
+  local elapsed=t%14-2-9*noise(cycle+53)
+  if sky.kind=="storm" and elapsed>=0 and elapsed<.28 then
+    local x=(.14+.72*noise(cycle+78))*w
+    for i=0,math.floor(h*.28) do
+      x=x+(noise(cycle*73+i)-.5)*2.7
+      px(x,h*.12+i,16)
+      if i>h*.14 then px(x+(i-h*.14)*.7,h*.12+i,17) end
+    end
+  end
+end
+effects.winter_snow=function(t,w,h,px,_,sky)
+  local count=math.max(24,math.min(240,math.floor(w*h/73)))
+  if sky then count=math.floor(count*sky.amount) end
+  snow.each(t,count,function(u,v,depth,_,size)
+    local x,y=math.floor(u*w),math.floor(v*h)
+    if depth==1 then
+      px(x,y,15)
+    elseif depth==2 then
+      px(x,y,17)
+      if size<.33 then px(x,y+1,15) end
+    else
+      px(x,y,16);px(x,y+1,16)
+      if size<.33 then
+        px(x-1,y,17);px(x+1,y,17);px(x,y-1,17)
+      end
+    end
+  end,sky and sky.wind)
+end
+local function festival_fall(t,w,h,px)
+  for i=1,math.max(15,math.floor(w*.45)) do
+    local x=math.floor((i*.754877666%1)*w)
+    local y=arrival.fall(i,t)*(h+3)
+    if y>=0 and y<h then px(x,y,9);px(x,y+1,7) end
+  end
+end
+effects.qingming=festival_fall
+effects.double_ninth=festival_fall
+effects.winter_solstice=effects.winter_snow
+return M

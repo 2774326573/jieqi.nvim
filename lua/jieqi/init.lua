@@ -24,9 +24,11 @@ local function set_theme(name)
   return ok
 end
 local function current_date()
+  if not s then return dates.today("china") end
   if s.date_provider then return s.date_provider() end
   return today()
 end
+M.current_date = current_date
 function M.check_due()
   if not s then return end
   local ok_tasks, tasks = pcall(require, "jieqi.tasks")
@@ -61,6 +63,13 @@ function M.refresh(force)
   if not force and s.last_date == date then return end
   local changed = s.last_date and s.last_date ~= date
   s.last_date = date
+  require("jieqi.tasks").archive_before(date, function(count, err)
+    if not count then
+      notify("归档未完成，原清单已保留。按 r 重试。 " .. tostring(err), vim.log.levels.WARN)
+    elseif count > 0 and package.loaded["jieqi.list"] then
+      require("jieqi.list").redraw()
+    end
+  end)
   if s.auto then set_theme(M.plan(date,s.opts)) end
   if package.loaded["jieqi.list"] then require("jieqi.list").redraw() end
   if s.opts.reminders then require("jieqi.popup").maybe(M.context()) end
@@ -162,6 +171,9 @@ function M.setup(opts)
     local target=M.plan(a.args,s.opts)
     notify(a.args.." → "..target)
   end,{nargs=1,force=true})
+  vim.api.nvim_create_user_command("JieqiHistory",function(a)
+    require("jieqi.archive").open(a.args)
+  end,{nargs="*",force=true,desc="节序：查询完成记录，支持关键词、#分类、日期、任务/待办和 !"})
   vim.api.nvim_create_user_command("JieqiList",function() require("jieqi.list").open() end,{force=true})
   vim.api.nvim_create_user_command("JieqiAdd",function(a)
     local kind = vim.trim(a.args or ""):lower() == "todo" and "todo" or "task"

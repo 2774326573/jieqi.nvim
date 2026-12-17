@@ -3,6 +3,53 @@ local palette, tasks = require("jieqi.palette"), require("jieqi.tasks")
 local ns = vim.api.nvim_create_namespace("jieqi-popup")
 local sticky_ns = vim.api.nvim_create_namespace("jieqi-sticky")
 local seen, win
+local arrival = require("jieqi.arrival")
+local flights = {}
+
+local function landing(height, width, reserve)
+  local row = math.max(0, vim.o.lines - vim.o.cmdheight - 4 - height - (reserve or 0))
+  local left = vim.fn.screenrow() >= row and vim.fn.screencol() > vim.o.columns - width - 5
+  return row, left and width + 4 or vim.o.columns - 2
+end
+
+-- Track a single flight per window. Updating a countdown never starts a new flight.
+local function open_reminder(buf, cfg, focused, urgent)
+  local target = cfg.row
+  local motion = vim.g.jieqi_welcome_motion
+  local animate = not focused and motion ~= false and motion ~= 0 and vim.env.NVIM_JIEQI_MOTION ~= "0"
+  if animate then cfg.row = 0 end
+  local ok, id = pcall(vim.api.nvim_open_win, buf, focused, cfg)
+  if not ok then
+    pcall(vim.api.nvim_buf_delete, buf, { force = true })
+    return nil
+  end
+  vim.api.nvim_set_hl(0, "JieqiNotice", {fg="#EAF4FF", bg="#1D3045", default=true})
+  vim.api.nvim_set_hl(0, "JieqiNoticeEdge", {fg="#71D8FF", bg="#1D3045", bold=true, default=true})
+  vim.api.nvim_set_hl(0, "JieqiUrgentEdge", {fg="#FFBB66", bg="#1D3045", bold=true, default=true})
+  local edge = urgent and "JieqiUrgentEdge" or "JieqiNoticeEdge"
+  vim.wo[id].winhighlight = "Normal:JieqiNotice,NormalFloat:JieqiNotice,FloatBorder:" .. edge .. ",FloatTitle:" .. edge
+  vim.wo[id].winblend = 0
+  if animate and target > 0 then
+    local flight = {start=vim.uv.hrtime(), target=target, row=0}
+    flights[id] = flight
+    local function tick()
+      if flights[id] ~= flight then return end
+      if not vim.api.nvim_win_is_valid(id) then flights[id]=nil; return end
+      local elapsed = (vim.uv.hrtime()-flight.start)/1e9
+      local next_row = math.floor(flight.target * arrival.progress(elapsed,.42) + .5)
+      if next_row ~= flight.row then
+        flight.row = next_row
+        local moved = pcall(vim.api.nvim_win_set_config, id, {
+          relative="editor", anchor="NE", row=next_row, col=cfg.col,
+        })
+        if not moved then flights[id]=nil; return end
+      end
+      if elapsed < .42 then vim.defer_fn(tick, 24) else flights[id]=nil end
+    end
+    vim.defer_fn(tick, 24)
+  end
+  return id
+end
 
 local sticky = {
   win = nil,
@@ -91,7 +138,8 @@ end
 
 function M.show(c, manual)
   tasks.define_highlights()
-  local lines, hls = build_lines(c, tasks.summary())
+  local summary = tasks.summary()
+  local lines, hls = build_lines(c, summary)
   if #lines == 0 and manual then lines = { "今天没有节日、纪念日或未完成事项" } end
   if #lines == 0 or vim.o.columns < 28 or vim.o.lines < 14 then return false end
   local width = math.min(50, vim.o.columns - 6)
@@ -104,15 +152,20 @@ function M.show(c, manual)
   for row, hl in pairs(hls) do
     vim.api.nvim_buf_set_extmark(buf, ns, row - 1, 0, { line_hl_group = hl })
   end
-  local height = math.min(#lines, vim.o.lines - 5)
-  local avoid_top = vim.fn.screenrow() <= height + 3 and vim.fn.screencol() > vim.o.columns - width - 5
-  local position = {
-    relative = "editor", width = width, height = height, anchor = avoid_top and "SE" or "NE",
-    row = avoid_top and vim.o.lines - 3 or 1, col = vim.o.columns - 2,
-    style = "minimal", border = "rounded", focusable = false, zindex = 30,
-  }
-  local ok, id = pcall(vim.api.nvim_open_win, buf, false, position)
-  if not ok then pcall(vim.api.nvim_buf_delete, buf, { force = true }); return false end
+  -- The daily reminder can open just before the urgent window on the same tick.
+  local urgent_count = #tasks.urgent_items(summary, 20 * 60)
+  local reserve = sticky.win and vim.api.nvim_win_is_valid(sticky.win)
+    and vim.api.nvim_win_get_height(sticky.win) + 3
+    or (urgent_count > 0 and math.min(urgent_count, 6) + 3 or 0)
+  local height = math.max(1, math.min(#lines, vim.o.lines - vim.o.cmdheight - 4 - reserve))
+  local row, col = landing(height, width, reserve)
+  if reserve > 0 and vim.o.columns >= width + 64 then col = width + 4 end
+  local id = open_reminder(buf, {
+    relative = "editor", width = width, height = height, anchor = "NE",
+    row = row, col = col, title = " 节序 · 今日提醒 ", title_pos = "center",
+    style = "minimal", border = "rounded", focusable = false, zindex = 36,
+  }, false, false)
+  if not id then return false end
   win = id
   vim.defer_fn(function() if win == id then close() end end, c.config.reminder_ms)
   return true
@@ -291,17 +344,25 @@ render_sticky = function(summary, focused)
   local title = focused and " 节序 · 勾选完成 " or " 节序 · 临近待办 "
   local footer = focused and " Enter/1-5 完成 · T 计时 · q 返回 · H 隐藏 " or " <leader>Jf 聚焦勾选 "
 
-  local avoid_top = false
-  if not focused then
-    avoid_top = vim.fn.screenrow() <= height + 4 and vim.fn.screencol() > vim.o.columns - width - 6
+  local row, col = landing(height, width)
+  if sticky.win and vim.api.nvim_win_is_valid(sticky.win) then
+    local flight = flights[sticky.win]
+    local previous = vim.api.nvim_win_get_config(sticky.win)
+    if sticky.columns == vim.o.columns then col = previous.col end
+    if flight and not focused and sticky.columns == vim.o.columns then
+      flight.target, row = row, flight.row
+    else
+      flights[sticky.win] = nil
+    end
   end
+  sticky.columns = vim.o.columns
   local win_cfg = {
     relative = "editor",
     width = width,
     height = height,
-    anchor = avoid_top and "SE" or "NE",
-    row = avoid_top and (vim.o.lines - 3) or 1,
-    col = vim.o.columns - 2,
+    anchor = "NE",
+    row = row,
+    col = col,
     style = "minimal",
     border = "rounded",
     title = title,
@@ -340,11 +401,8 @@ render_sticky = function(summary, focused)
   end
   bind_sticky_keys(buf)
 
-  local ok, id = pcall(vim.api.nvim_open_win, buf, focused == true, win_cfg)
-  if not ok then
-    pcall(vim.api.nvim_buf_delete, buf, { force = true })
-    return false
-  end
+  local id = open_reminder(buf, win_cfg, focused == true, true)
+  if not id then return false end
   sticky.win = id
   sticky.buf = buf
   vim.wo[id].cursorline = true

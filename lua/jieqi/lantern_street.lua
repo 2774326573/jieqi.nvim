@@ -1,5 +1,6 @@
 local path=require("jieqi.scene_path")
 local gait=require("jieqi.scene_gait")
+local arrival=require("jieqi.arrival")
 -- Original character-grid scenery. No third-party artwork or image files.
 local M={}
 local floor,abs,sin,pi=math.floor,math.abs,math.sin,math.pi
@@ -93,7 +94,22 @@ local function figures(view,light,t)
     out={{.182,.82,.14,20,"hang"},{.28,.73,.085,19,"carry"}}
     if view.near<.30 then out={} end
   end
-  if t then
+  if view.actor_time then
+    for i,f in ipairs(out) do
+      local x,y,h=unpack(f)
+      local station=f[5]=="hang" or f[5]=="lower"
+      local far={.5+(x-.5)*.53,math.max(.60,y-.128),h*.83}
+      local near={x,y,h*1.15}
+      f[1],f[2],f[3],f[6],f[7]=path.walk(view.actor_time,view.actor_seed,far,near,i*.29,station)
+      if station and f[7] then f[5]="walk" end
+    end
+  elseif view.drop_time then
+    for _,f in ipairs(out) do
+      f.ground=f[2]
+      f[2]=arrival.feet(view.drop_time,f.ground)
+      f[3]=f[3]*1.15
+    end
+  elseif t then
     for i,f in ipairs(out) do
       if f[5]=="walk" or f[5]=="carry" then
         local x,y,h=unpack(f)
@@ -112,23 +128,29 @@ local function person(x,y,f,t)
   local cx,feet,h,robe,action,dir,walk=unpack(f)
   local a=(x-cx)/h*(dir or 1)
   local b=(feet-y)/h
-  if ell(a,b,.11,-.011,.40,.036)<1 then return 8 end
+  if ell(a,f.ground and (f.ground-y)/h or b,.11,-.011,.40,.036)<1 then return 8 end
   if abs(a)>.64 or b<-.34 or b>1.35 then return end
+  local swing=walk and walk.swing or 0
+  if b>.29 then b=b-.026*abs(swing) end
   if ell(a,b,-.02,.947,.13,.048)<1 then return 18 end
   if ell(a,b,.015,.854,.116,.105)<1 then
     if ell(a,b,.063,.877,.021,.020)<1 then return 18 end
     return b>.91 and 18 or 21
   end
   if action=="hang" or action=="lower" then
-    local reach=action=="hang" and (t and (.94+.06*sin(t*2)) or 1) or .83
+    local reach=action=="hang" and (t and (.94+.06*sin(t*2)) or 1) or (.78+.10*sin((t or 0)*2))
     if a>.07 and a<.35 and abs(b-(.61+(a-.07)*(reach-.60)/.28))<.078 then return robe end
     if ell(a,b,.35,reach,.087,.106)<1 then return action=="hang" and 13 or 15 end
   elseif action=="carry" then
-    local sway=walk and walk.swing*.053 or 0
+    local sway=walk and (walk.swing*.053+.22*(abs(walk.hand or 1)-1)) or 0
     if ell(a,b,.29+sway,.31,.098,.121)<1 then
       return ell(a,b,.27+sway,.318,.037,.079)<1 and 14 or 13
     end
     if a>.06 and a<.36 and abs(b-(.61-a*.66))<.068 then return robe end
+  end
+  if b>.39 and b<.65 then
+    local arm=.12+(.65-b)*(.35+.52*swing)
+    if abs(a+arm)<.051 or (action=="walk" and abs(a-.12-(.65-b)*(.35-.52*swing))<.051) then return robe end
   end
   if b>.70 and b<.77 and abs(a)<.142 then return 16 end
   if b>.25 and b<.74 and abs(a)<(.247-b*.16) then
@@ -151,7 +173,10 @@ local function person(x,y,f,t)
   end
 end
 function M.sample(view,light,t)
-  local lamps_here=decor(view.near,view.stage,t)
+  local lamps_here=decor(view.near,view.stage,view.ambient or t)
+  if view.ambient and view.near>.62 then
+    lamps_here[7],lamps_here[8]=nil,nil
+  end
   local people=figures(view,light,t)
   local glow=M.lamp_strength(view,light)
   local scale=.69+.31*view.near
@@ -235,7 +260,7 @@ function M.sample(view,light,t)
       if x<.135 and y>.630 and y<.675 and floor(x*90)%4~=0 then col=13 end
       if view.stage=="depart" and x>.86 and y>.738 and y<.803 then col=y<.751 and 16 or 8 end
     end
-    for _,f in ipairs(people) do col=person(x,y,f,t) or col end
+    for _,f in ipairs(people) do col=person(x,y,f,view.actor_time or t) or col end
     if (x<.037 or x>.959) and y>.62 and y<.90 then
       col=(y<.653 or (y-.653)*31%1<.1) and 22 or 8
       if x<.037 and x>.026 then col=16 end
