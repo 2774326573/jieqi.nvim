@@ -117,8 +117,8 @@ local function stars(d,t,n)
   end
 end
 
-local function fireworks(d,t,newyear)
-  for j=1,4 do
+local function fireworks(d,t,newyear,count)
+  for j=1,count or 4 do
     local age=t/(2.25+.94*noise(j+3))+j*.623
     local k=floor(age)*7+j
     local p=age%1
@@ -190,7 +190,8 @@ end
 local draw={}
 
 function draw.spring_festival(d,t,v,L)
-  if v.cue=="midnight" then fireworks(d,t,false) end
+  if v.cue=="vigil" then fireworks(d,t,false,2)
+  elseif v.cue=="midnight" then fireworks(d,t,false) end
   if v.near<.55 then return end
   -- Gilded door studs, red-paper rosettes and strings of firecrackers.
   -- Upturned roof corners and warm highlights on each glazed tile.
@@ -219,7 +220,8 @@ function draw.spring_festival(d,t,v,L)
       d.l(u,y,a,y+2,"r");d.l(u,y-1,a,y+1,"R");d.p(a,y+2,"y")
     end
   end
-  for j,x in ipairs({13,155}) do
+  for j=1,cycle.spring_planters(v) do
+    local x=j==1 and 13 or 155
     local sway=drift(t/2.2,131*j)
     d.l(x,76,x+sway,64,"n")
     for i=1,35 do

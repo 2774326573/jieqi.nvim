@@ -52,6 +52,9 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
       actor_time=time,actor_seed=sky_offset or 0})
     lane,view.props=renderer.sample(view,light,nil,fine)
     detail=require("jieqi.festival_pixels").frame(view,light,pal,width,height*2)
+    if view.spring_year then
+      zodiac=require("jieqi.zodiac").spring(view,time,width,height*2,pal)
+    end
     if fine then
       dots=spring_detail.frame(view,light,sky_time,width,height,lane)
       inks=spring_detail.colors()
@@ -77,14 +80,14 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
     end,sky_offset)
   end
   local function pixel(x,y)
-    if zodiac then return zodiac[y*width+x] end
+    local at=y*width+x
+    if zodiac and zodiac[at] then return zodiac[at] end
     -- Calendar progress controls zoom and props, never scene opacity.
     if view then
       local role,person=lane(x/width,y/(height*2),true)
       if person then return offset+role end
       return detail(x,y,role) or offset+role
     end
-    local at=y*width+x
     return foreground[at] or moving[at] or back(x,y)
   end
   local frame,fade
@@ -122,6 +125,7 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
         local char=up==down and " " or glyph
         local fg,bg=pal[up],pal[down]
         local dot=dots and dots[row*width+x]
+        if dot and zodiac and (zodiac[2*row*width+x] or zodiac[(2*row+1)*width+x]) then dot=nil end
         if dot then
           char=vim.fn.nr2char(0x2800+dot.mask)
           name=name.."_dot"..dot.ink

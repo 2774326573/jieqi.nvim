@@ -3,6 +3,7 @@ local M={}
 local api=vim.api
 local ns=api.nvim_create_namespace("jieqi-festival-preview")
 local scenes={
+  [0]={"spring_festival","除夕 · 守岁","winter","23:55"},
   {"spring_festival","春节 · 零点烟花","winter","00:08"},
   {"lantern_festival","元宵 · 长街灯市","winter"},
   {"qingming","清明 · 柳巷听雨","spring","15:00"},
@@ -25,7 +26,8 @@ function M.names()
 end
 function M.open(arg,enabled,year)
   local index=1
-  if arg and arg~="" then
+  if arg=="除夕" then index=0
+  elseif arg and arg~="" then
     index=nil
     for i,s in ipairs(scenes) do
       if s[1]==arg or s[2]:match("^%S+")==arg then index=i;break end
@@ -38,6 +40,11 @@ function M.open(arg,enabled,year)
   if active and api.nvim_win_is_valid(active) then api.nvim_win_close(active,true) end
   local canvas=require("jieqi.canvas")
   local landscape=require("jieqi.landscape")
+  local dates=require("jieqi.dates")
+  local today=require("jieqi").current_date()
+  local lunar=dates.lunar_year(today)
+  local spring_year=lunar and dates.festival(today)~="spring_festival" and lunar+1 or dates.parse(today)
+  local year_label=require("jieqi.calendar").year_label
   local buf=api.nvim_create_buf(false,true)
   vim.bo[buf].bufhidden="wipe"
   vim.bo[buf].filetype="jieqi_festival_preview"
@@ -47,8 +54,11 @@ function M.open(arg,enabled,year)
     local h=math.min(vim.o.lines-5,math.max(12,math.floor(w/3.43+.5)))
     local title=scenes[index][2]
     if year then
-      local calendar=require("jieqi.calendar")
-      title=("%04d · %s迎%s"):format(year,calendar.year_label(year),calendar.year_label(year+1))
+      title=("%04d · %s迎%s"):format(year,year_label(year),year_label(year+1))
+    elseif index==0 then
+      title=title.." · "..year_label(spring_year-1).."迎"..year_label(spring_year)
+    elseif index==1 then
+      title=title.." · "..year_label(spring_year)
     end
     return {relative="editor",width=w,height=h,col=math.floor((vim.o.columns-w-2)/2),
       row=math.max(0,math.floor((vim.o.lines-h-3)/2)),border="rounded",style="minimal",
@@ -75,8 +85,12 @@ function M.open(arg,enabled,year)
     end
     local id,_,season,clock=unpack(scenes[index])
     local light=landscape.light(season,clock or "21:25")
-    local v={id=id,stage="festival",near=1,day=clock=="15:00" and .62 or .9,
-      cue=index==1 and "midnight" or nil,international=index>8}
+    local v={id=id,stage="festival",near=1,day=clock=="15:00" and .62 or .9,international=index>8}
+    if id=="spring_festival" then
+      v.spring_year=spring_year
+      v.stage=index==0 and "setup" or "festival"
+      v.cue=index==0 and "vigil" or "midnight"
+    end
     canvas.draw(dash,season,ns,index<=8 and id or nil,time(),light,v,offset,nil,enabled and transition or nil)
   end
   local function play()
@@ -98,7 +112,7 @@ function M.open(arg,enabled,year)
     timer:stop()
     if delta==0 then transition={} end
     if year then year=math.max(1,math.min(9998,year+delta))
-    else index=(index+delta-1)%#scenes+1 end
+    else index=(index+delta)%(#scenes+1) end
     elapsed,started,offset=enabled and 0 or 5,nil,require("jieqi.wind").offset()
     api.nvim_win_set_config(win,geometry())
     draw()

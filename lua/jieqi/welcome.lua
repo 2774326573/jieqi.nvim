@@ -309,9 +309,6 @@ function M.sections()
         head[#head+1]=fest[1]..(intl_day and (" · "..intl_day.name) or "")
       elseif scene and scene.international then
         head[#head+1]=scene.label
-      elseif scene and scene.cue then
-        local cue_title=scene.cue=="midnight" and "跨年烟花 · 开门爆竹" or "除夕守岁"
-        head[#head+1]=cue_title..(intl_day and (" · "..intl_day.name) or "")
       elseif scene then
         local stitle=cycle.title(scene)
         if stitle then head[#head+1]=stitle..(intl_day and (" · "..intl_day.name) or "") end
@@ -411,7 +408,11 @@ function M.attach(snacks)
   end,{force=true})
   vim.api.nvim_create_user_command("JieqiFestival",function(args)
     require("jieqi.festival_preview").open(args.args,allowed_motion())
-  end,{nargs="?",force=true,complete=function() return require("jieqi.festival_preview").names() end})
+  end,{nargs="?",force=true,complete=function()
+    local names=require("jieqi.festival_preview").names()
+    vim.list_extend(names,{"除夕","春节"})
+    return names
+  end})
   vim.api.nvim_create_user_command("JieqiZodiac",function(args)
     local year=args.args=="" and require("jieqi.dates").parse(require("jieqi").context().date)
       or tonumber(args.args:match("^%d%d%d%d$"))

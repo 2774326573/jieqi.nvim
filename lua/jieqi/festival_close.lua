@@ -251,7 +251,8 @@ local function spring(d,v,L,t,fine)
     stroll(d,t,{.355,.799,.231},{.24,.962,.367},20,7,.62)
   end
   -- Closest edges of the plant beds overlap the paving and anyone behind them.
-  for _,px in ipairs({.077,.929}) do
+  for i=1,cycle.spring_planters(v) do
+    local px=i==1 and .077 or .929
     e(8,px,.924,.069,.025)
     g(22,px-.048,.852,px+.047,.852,px+.033,.928,px-.029,.928)
     e(8,px,.854,.05,.020)

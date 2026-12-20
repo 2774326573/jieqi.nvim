@@ -18,7 +18,8 @@ local coats={
   {29,30}, {34,B}, {A,C}, {white,S}, {32,31}, {33,31},
   {C,B}, {S,36}, {34,B}, {white,S}, {F,C}, {pink,28},
 }
-local function animal(id,dir,cx,ground,scale,t,stamp)
+local function animal(year,dir,cx,ground,scale,t,stamp)
+  local id=(year-4)%12+1
   local fur,shade=unpack(coats[id])
   local phase=t+(dir<0 and .55 or 0)
   local wave=sin(phase*4.3)
@@ -158,7 +159,12 @@ local function animal(id,dir,cx,ground,scale,t,stamp)
   end
   local blink=phase%3.7<.16 or bow>.94
   for _,x in ipairs({-2,4}) do
-    if blink then rect(x-1,1,3,1,K)
+    -- Subpixel highlights can replace a whole eye on narrow terminals.
+    if scale<1 then
+      local px=round(cx+(dir*(ox+x+.5)+.5)*scale-.5)
+      local py=round(ground+(oy+1)*scale-.5)
+      stamp(px,py,px+(blink and scale>.55 and 1 or 0),py,K)
+    elseif blink then rect(x-1,1,3,1,K)
     else rect(x,0,2,2,K);dot(x,0,white) end
     if id~=3 then rect(x+(x<0 and -2 or 1),2,2,1,pink) end
   end
@@ -178,7 +184,7 @@ local function animal(id,dir,cx,ground,scale,t,stamp)
   end
 end
 
-function M.frame(year,time,ambient,w,h,pal)
+local function layer(w,h,pal)
   local offset=#pal
   for _,hex in ipairs(colors) do pal[#pal+1]="#"..hex end
   local p={}
@@ -191,6 +197,28 @@ function M.frame(year,time,ambient,w,h,pal)
       for x=math.max(0,x0),math.min(w-1,x1) do p[y*w+x]=offset+c end
     end
   end
+  return p,rect,put
+end
+
+-- Keep the doorway, pedestrians and sky of the Spring Festival scene.
+-- The incoming animal stays in the same spot when the old year leaves.
+function M.spring(view,time,w,h,pal)
+  local p,rect=layer(w,h,pal)
+  local scale=math.min(w/116,h/58)
+  local ground=round(h*.934)
+  local radius=round(8*scale)
+  local first=view.stage=="setup" and view.spring_year-1 or view.spring_year
+  for year=first,view.spring_year do
+    local dir=year==view.spring_year and -1 or 1
+    local x=round((w-1)*(.5-dir*.37))
+    rect(x-radius,ground,x+radius,ground+1,8)
+    animal(year,dir,x,ground,scale,time or 3.4,rect)
+  end
+  return p
+end
+
+function M.frame(year,time,ambient,w,h,pal)
+  local p,rect,put=layer(w,h,pal)
   local function disc(x,y,r,c)
     for j=-r,r do
       local half=floor(math.sqrt(r*r-j*j))
@@ -270,7 +298,7 @@ function M.frame(year,time,ambient,w,h,pal)
     local rx=round(8*scale)
     rect(x-rx,ground,x+rx,ground+1,8)
     rect(x-rx+2,ground+2,x+rx-2,ground+2,10)
-    animal((year+i-4)%12+1,dir,x,ground,scale,t,rect)
+    animal(year+i,dir,x,ground,scale,t,rect)
   end
   return p
 end

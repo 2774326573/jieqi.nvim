@@ -28,6 +28,11 @@ end
 function M.year_end(year)
   return {id="zodiac",stage=tostring(year),year=year,near=1}
 end
+-- A mascot takes the place of the foreground planter on its side.
+function M.spring_planters(view)
+  if not view.spring_year then return 2 end
+  return view.stage=="setup" and 0 or 1
+end
 function M.view(iso,clock,festival)
   local y=dates.parse(iso)
   if not y then return nil end
@@ -48,12 +53,13 @@ function M.view(iso,clock,festival)
         elseif nxt2==target then stage,near="approach",.43*t
         elseif dates.next_day(target)==iso then stage,near="depart",1-t end
         if stage then
-          local cue
+          local cue,spring_year
           if id=="spring_festival" then
+            if stage=="setup" or stage=="festival" then spring_year=year end
             if stage=="setup" and t>=1425/1440 then cue="vigil"
             elseif stage=="festival" and t<20/1440 then cue="midnight" end
           end
-          candidates[#candidates+1]={id=id,stage=stage,near=near,day=t,cue=cue}
+          candidates[#candidates+1]={id=id,stage=stage,near=near,day=t,cue=cue,spring_year=spring_year}
         end
       end
     end
@@ -67,6 +73,9 @@ function M.view(iso,clock,festival)
   return best
 end
 function M.title(view)
+  if view.spring_year and view.stage=="setup" then
+    return (view.cue=="vigil" and "除夕守岁" or "除夕").." · 迎"..require("jieqi.calendar").year_label(view.spring_year)
+  end
   if view.id=="zodiac" then return "春节迎"..require("jieqi.calendar").year_label(view.year+1) end
   local slot=({approach=1,setup=2,depart=3})[view.stage]
   return slot and M.titles[view.id][slot]
