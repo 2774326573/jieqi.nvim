@@ -28,8 +28,8 @@ return function(d,x,y,h,coat,accent,face,t,pose,dir,gait)
   local l,g,e=d.l,d.g,d.e
   local ground=y
   y=arrival.feet(d.drop_time,ground)
-  local s=h*.59
-  local facing=dir or 1
+  local s=h*(d.figure_width or .59)
+  local facing=dir or (pose=="ladle" and -1 or 1)
   local phase=(t or 0)*7
   local swing=gait and gait.swing or 0
   local bob=gait and math.abs(swing)*.021 or (pose=="walk" and math.abs(sin(phase))*.025 or 0)
@@ -57,8 +57,9 @@ return function(d,x,y,h,coat,accent,face,t,pose,dir,gait)
   local lift2=pose=="walk" and math.max(0,-math.cos(phase))*.12 or 0
   if pose~="row" then
     local shadow=math.max(.15,1-(ground-y)*1.35)
-    e(8,x+h*.078,ground+h*.010,h*.235*shadow,h*.031*shadow)
-    e(12,x+h*.03,ground+h*.003,h*.144*shadow,h*.023*shadow)
+    local width=d.figure_width and s/.59 or h
+    e(8,x+width*.078,ground+h*.010,width*.235*shadow,h*.031*shadow)
+    e(12,x+width*.03,ground+h*.003,width*.144*shadow,h*.023*shadow)
     if gait then
       for i=1,2 do
         local foot=gait.feet[i]
@@ -121,12 +122,12 @@ return function(d,x,y,h,coat,accent,face,t,pose,dir,gait)
       oval(14,ax+.052,ay+.111,.14,.057)
       oval(11,ax+.052,ay+.128,.07,.02)
     elseif pose=="ladle" then
-      ax,ay=.43+.12*action,.5-.17*action
+      ax,ay=.44+.065*action,.640-.040*action
       local hx,hy=p(ax,ay)
-      local u,v=.595+.038*action,.711+.063*action
-      l(11,hx,hy,u,v,.004)
-      e(22,u,v,.026,.012)
-      e(17,u,v-.012,.016,.011)
+      local u,v=.694-.018*action,.656+.038*action
+      l(11,hx,hy,u,v,.010)
+      e(8,u,v,.015,.013)
+      e(17,u,v-.009,.010,.009)
     elseif pose=="cane" then
       ax,ay=.48+(gait and swing or action)*.12,.46
       line(22,ax,ay,ax+.14,.018,.049)

@@ -23,7 +23,7 @@ function M.names()
   for _,s in ipairs(scenes) do names[#names+1]=s[1] end
   return names
 end
-function M.open(arg,enabled)
+function M.open(arg,enabled,year)
   local index=1
   if arg and arg~="" then
     index=nil
@@ -45,9 +45,14 @@ function M.open(arg,enabled)
   local function geometry()
     local w=math.min(vim.o.columns-4,math.floor((vim.o.lines-5)*3.43))
     local h=math.min(vim.o.lines-5,math.max(12,math.floor(w/3.43+.5)))
+    local title=scenes[index][2]
+    if year then
+      local calendar=require("jieqi.calendar")
+      title=("%04d · %s迎%s"):format(year,calendar.year_label(year),calendar.year_label(year+1))
+    end
     return {relative="editor",width=w,height=h,col=math.floor((vim.o.columns-w-2)/2),
       row=math.max(0,math.floor((vim.o.lines-h-3)/2)),border="rounded",style="minimal",
-      title=" "..scenes[index][2].." ",title_pos="center",
+      title=" "..title.." ",title_pos="center",
       footer=w>52 and " h/l 切换  ·  空格 暂停  ·  r 重播  ·  q 关闭 " or " h/l 切换  q 关闭 ",footer_pos="center"}
   end
   local win=api.nvim_open_win(buf,true,geometry())
@@ -63,6 +68,11 @@ function M.open(arg,enabled)
   end
   local function draw()
     if not api.nvim_win_is_valid(win) or api.nvim_win_get_buf(win)~=buf then return end
+    if year then
+      local view=require("jieqi.festival_cycle").year_end(year)
+      canvas.draw(dash,"winter",ns,nil,time(),nil,view,offset,nil,enabled and transition or nil)
+      return
+    end
     local id,_,season,clock=unpack(scenes[index])
     local light=landscape.light(season,clock or "21:25")
     local v={id=id,stage="festival",near=1,day=clock=="15:00" and .62 or .9,
@@ -87,7 +97,8 @@ function M.open(arg,enabled)
   local function select(delta)
     timer:stop()
     if delta==0 then transition={} end
-    index=(index+delta-1)%#scenes+1
+    if year then year=math.max(1,math.min(9998,year+delta))
+    else index=(index+delta-1)%#scenes+1 end
     elapsed,started,offset=enabled and 0 or 5,nil,require("jieqi.wind").offset()
     api.nvim_win_set_config(win,geometry())
     draw()

@@ -3,6 +3,7 @@
 local mix=require("jieqi.lantern_street").mix
 local M={}
 local spring_detail=require("jieqi.spring_detail")
+local cycle=require("jieqi.festival_cycle")
 local figure=require("jieqi.scene_figure")
 local path=require("jieqi.scene_path")
 local arrival=require("jieqi.arrival")
@@ -491,37 +492,48 @@ local function winter(d,v,L,t)
   timber_window(d,.39,.99,.015,.60,function()
     sky.outside(d,v,v.snow_time or t or .4,36,.426,.063,.537,.483)
   end)
-  r(8,0,.785,1,.215);r(10,0,.865,1,.135)
-  g(22,.0,.56,.35,.51,.52,.78,.0,.90);g(16,0,.558,.36,.52,.52,.74,0,.84)
-  r(8,.044,.65,.28,.151);e(7,.198,.648,.145,.045);e(8,.200,.633,.121,.043)
-  r(22,.073,.684,.212,.052);r(8,.118,.692,.121,.037)
-  l(16,.085,.747,.27,.747,.0034)
-  for i=1,4 do r(15,.124+i*.020,.703,.012,.014+(i%2)*.006) end
-  e(13,.198,.624,.071,.025)
-  if L.daylight<.8 then e(14,.201,.620,.037,.020) end
-  table_top(d,.35,.712,.58)
-  e(8,.67,.811,.172,.079);e(17,.67,.786,.155,.069)
-  e(11,.67,.780,.133,.049);e(16,.67,.783,.114,.038)
-  for i=0,6 do
-    local x=.570+i*.032
-    l(19,x,.831,x+.008,.843,.0025)
-  end
-  for i=1,8 do
-    local x=.615+.037*cos(i*2)+.013*(i%4);local y=.775+.018*sin(i*1.9)
-    e(17,x,y,.014,.013)
-  end
+  -- Keep the skirting above the table apron so the legs read against the floor.
+  r(7,0,.741,1,.034);r(10,0,.775,1,.225)
+  g(22,.065,.553,.275,.539,.299,.770,.056,.788)
+  g(16,.065,.553,.275,.539,.299,.739,.056,.757)
+  r(8,.089,.568,.176,.164);e(7,.177,.563,.096,.033);e(8,.177,.551,.084,.032)
+  r(22,.113,.611,.129,.071);r(8,.136,.623,.083,.047)
+  l(16,.117,.699,.236,.699,.004)
+  for i=1,4 do r(15,.138+i*.014,.638,.009,.022+(i%2)*.009) end
+  e(13,.177,.541,.055,.022)
+  if L.daylight<.8 then e(14,.177,.537,.03,.018) end
+  -- At a 2:1 viewport the table is about one standing figure wide.
+  -- Keep the cook and dish to the right of the dashboard shortcuts.
+  e(7,.70,.933,.125,.018)
+  l(8,.607,.750,.602,.938,.008);l(8,.784,.741,.789,.930,.008)
+  l(16,.612,.778,.608,.917,.003);l(16,.779,.772,.783,.91,.003)
+  l(7,.609,.861,.786,.85,.009)
+  g(7,.617,.680,.771,.668,.801,.745,.589,.757)
+  g(16,.621,.687,.766,.676,.790,.733,.599,.745)
+  g(8,.589,.754,.801,.742,.801,.780,.589,.791)
+  l(16,.591,.758,.798,.747,.004)
+  -- Porcelain rim and foot, with room for chopsticks beside the dish.
+  e(7,.676,.734,.038,.010)
+  e(11,.676,.723,.033,.014)
+  e(17,.676,.712,.035,.015)
+  e(16,.676,.709,.028,.009)
+  for i=0,2 do e(17,.659+i*.017,.707,.007,.009) end
   if v.stage~="depart" and not v.ambient then
-    for i=1,4 do
-      local x=.611+i*.025;local p=t or .5
-      l(24,x,.749,x+.015*sin(i+p),.675-i*.017,.002)
-      l(24,x+.015*sin(i+p),.675-i*.017,x+.01,.623-i*.016,.0018)
+    for i=1,2 do
+      local x=.650+i*.017;local p=t or .5
+      l(24,x,.692,x+.007*sin(i+p),.653,.002)
+      l(24,x+.007*sin(i+p),.653,x+.004,.615,.002)
     end
   end
-  l(22,.781,.845,.964,.697,.006);l(22,.810,.863,.978,.733,.006)
-  person(d,.455,.848,.30,20,t,"ladle")
-  g(8,.30,.856,.972,.823,.972,.867,.285,.904)
-  l(16,.29,.874,.968,.841,.004)
-  stroll(d,t,{.271,.888,.205},{.096,.971,.261},19,7,.57)
+  l(8,.720,.733,.741,.687,.003);l(8,.731,.733,.752,.687,.003)
+  -- Keep the walkers in front of the stove fire and the serving hand
+  -- in front of the steam, including while either figure enters.
+  local people=painter()
+  people.actor_time,people.seed,people.drop_time=d.actor_time,d.seed,d.drop_time
+  people.figure_width=.45
+  person(people,.874,.915,.463,20,t,"ladle")
+  stroll(people,t,{.307,.898,.324},{.134,.961,.380},19,7,.57)
+  d.people=people.p
 end
 local draw={spring_festival=spring,qingming=qing,dragon_boat=dragon,qixi=qixi,mid_autumn=mid,double_ninth=ninth,winter_solstice=winter}
 function M.sample(view,light,t,fine)
@@ -530,11 +542,14 @@ function M.sample(view,light,t,fine)
   d.actor_time,d.seed=view.actor_time,view.actor_seed
   d.props={}
   draw[view.id](d,view,light,t,fine)
-  local zoom=.73+.27*view.near
-  return function(x,y)
+  local zoom=cycle.zoom(view)
+  return function(x,y,with_layer)
     local u=clamp(.5+(x-.5)/zoom)
     local v=clamp(.54+(y-.54)/zoom)
-    return d.p[floor(v*(Y-1)+.5)*X+floor(u*(X-1)+.5)] or 1
+    local at=floor(v*(Y-1)+.5)*X+floor(u*(X-1)+.5)
+    local person=d.people and d.people[at]
+    if person and with_layer then return person,true end
+    return person or d.p[at] or 1
   end,d.props
 end
 return M

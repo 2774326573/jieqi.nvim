@@ -42,7 +42,11 @@ local function render(state)
   end
   local fest = c.festival and palette.themes[c.festival]
   title(state.kind == "welcome" and "节序 · 欢迎" or "节序 · 清单")
-  line(("  %s   %s"):format(c.date, c.auto and "自动换色" or "手动锁定"), "JieqiMuted")
+  line(("  %s   %s"):format(require("jieqi.calendar").date_label(c.date), c.auto and "自动换色" or "手动锁定"), "JieqiMuted")
+  if state.kind=="welcome" then
+    local countdown=require("jieqi.calendar").countdown(c.date)
+    if countdown then title(countdown) end
+  end
   line()
   if fest then title(fest[1]); art(fest[4]) end
   if #c.events > 0 then

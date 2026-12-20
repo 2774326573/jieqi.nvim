@@ -51,6 +51,89 @@ local regions=panel.ranges(18,"  端午  r 搜索")
 assert(regions[1][2]==2 and regions[2][1]==6 and regions[#regions][2]==18)
 print("Eight unique full-screen scenes, calendar and phase boundaries, day/dusk/night, animation and text clearance passed")
 
+-- A character crossing the left edge must not be smeared across the margin.
+local winter=seasons.light("winter","18:17")
+local room=cycle.view("2026-12-20","18:17")
+room.actor_seed,room.ambient=37.72,1
+local longest=0
+for i=0,50 do
+  room.actor_time=i/20
+  local get=close.sample(room,winter)
+  for y=29,57 do
+    local color=get(0,y/58)
+    if color==18 or color==19 or color==21 then
+      local n=1
+      while n<120 and get(n/120,y/58)==color do n=n+1 end
+      longest=math.max(longest,n)
+    end
+  end
+end
+assert(longest>0 and longest<=10,"solstice entrance stretched to "..longest.." cells at the edge")
+-- Compare the visible props to the standing cook in a 120 x 29 terminal.
+for _,date in ipairs({"2026-12-20","2026-12-22","2026-12-23"}) do
+  local plate=cycle.view(date,"18:17")
+  plate.actor_time=0
+  local get=close.sample(plate,winter)
+  local left,right
+  for x=0,119 do
+    if get(x/120,.91)==8 then left,right=left or x,x end
+  end
+  assert(left and right>left,"missing table legs")
+  local width=right-left
+  local dish=0
+  for y=36,47 do
+    local first,last
+    for x=left,right do
+      if get(x/120,y/58)==17 then first,last=first or x,x end
+    end
+    if first then dish=math.max(dish,last-first+1) end
+  end
+  assert(dish>=width*.18 and dish<=width*.4,"dish out of proportion to tabletop: "..dish.."/"..width)
+  plate.actor_time=6
+  get=close.sample(plate,winter)
+  local head,foot
+  for y=14,56 do
+    for x=72,119 do
+      local ink=get(x/120,y/58)
+      if ink==18 or ink==19 or ink==21 then head,foot=head or y,y end
+    end
+  end
+  assert(head and foot-head>=22 and width<=(foot-head)*1.1,"cook too small beside table on "..date)
+end
+print("PASS: unclipped solstice walk-in and compact table footprint")
+
+-- The walk passes in front of the stove. No fire pixels on hair or faces.
+local api=vim.api
+local dash={buf=api.nvim_get_current_buf(),win=api.nvim_get_current_win(),lines={}}
+local ns=api.nvim_create_namespace("winter-walk-test")
+local marks=api.nvim_create_namespace("jieqi-canvas")
+local w,h=api.nvim_win_get_width(0),api.nvim_win_get_height(0)*2
+room.actor_time=2.5
+room.ambient=room.actor_time+room.actor_seed
+local sample=close.sample(room,winter)
+panel.draw(dash,"winter",ns,nil,room.actor_time,winter,room,room.actor_seed)
+local covered=0
+for _,m in ipairs(api.nvim_buf_get_extmarks(dash.buf,marks,0,-1,{details=true})) do
+  local x=m[4].virt_text_win_col
+  for _,chunk in ipairs(m[4].virt_text) do
+    local up,down=chunk[2]:match("JieqiCanvas(%d+)_(%d+)")
+    for _=1,vim.fn.strchars(chunk[1]) do
+      for j=0,1 do
+        local y=2*m[2]+j
+        if x<w*.30 and y>h*.53 and y<h*.67 then
+          local role=sample(x/w,y/h)
+          if role==18 or role==19 or role==21 then
+            covered=covered+1
+            assert(tonumber(j==0 and up or down)==24+role,"stove painted over walker")
+          end
+        end
+      end
+      x=x+1
+    end
+  end
+end
+assert(covered>0,"walker never crossed stove")
+
 local spring_eve=assert(cycle.view("2027-02-05","23:59"))
 local spring_zero=assert(cycle.view("2027-02-06","00:00"))
 assert(spring_eve.cue=="vigil" and spring_zero.cue=="midnight")

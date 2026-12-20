@@ -2,6 +2,7 @@
 -- separate from wind and fireworks, and never draw over dashboard text.
 local M={}
 local wind=require("jieqi.wind")
+local cycle=require("jieqi.festival_cycle")
 local noise,drift=wind.noise,wind.drift
 local mix=require("jieqi.lantern_street").mix
 local sin,cos,abs,floor=math.sin,math.cos,math.abs,math.floor
@@ -69,7 +70,7 @@ end
 -- to keep fine lines from shimmering between neighbouring terminal cells.
 local function brushes(view,ink,w,h)
   local sky,front={},{}
-  local zoom=view.id=="lantern_festival" and .69+.31*view.near or .73+.27*view.near
+  local zoom=cycle.zoom(view)
   local sx,sy=w*zoom/168,h*zoom/98
   local dx,dy=w*(1-zoom)*.5,h*(1-zoom)*.54
   local function put(x,y,c,behind)
@@ -422,28 +423,28 @@ function draw.double_ninth(d,t)
 end
 local cat={"k.....k","knkkknk","ngggggn","gykgkyg","nggyggn",".nrrrn.","nngggng","nggyyng","nngyynn"}
 function draw.winter_solstice(d,t,v)
-  -- Warm stove coals and three separate wisps above the bowl.
-  for i=-8,8 do
-    local x=33+i
-    local n=1+(1-abs(i)/10)*(4+2*drift(t/.36,i*13)+2*sin(i*1.3+t*6))
+  -- Warm stove coals and two wisps above the dish.
+  for i=-7,7 do
+    local x=30+i
+    local n=1+(1-abs(i)/8)*(4+2*drift(t/.36,i*13)+2*sin(i*1.3+t*6))
     local k=x+1.4*drift(t/.49,329)
-    d.l(x,62,k,62-n,"R");d.l(x,62,k,62-n*.73,"o")
-    d.l(x,62,x,62-n*.38,"y")
+    d.l(x,54,k,54-n,"R");d.l(x,54,k,54-n*.73,"o")
+    d.l(x,54,x,54-n*.38,"y")
   end
-  d.l(23,63,43,63,"k")
+  d.l(21,55,39,55,"k")
   d.l(54,56,70,56,"n")
   if v.stage~="depart" then
-    for i=1,4 do
-      for j=0,10 do
-        local p=(j/11+t*(.46+noise(i)*.19))%1
-        local x=96+i*6+sin(t*1.9+p*8+i)*p*3+drift(t/3,i)*p*4
-        if p<.84 then d.p(x,73-p*(15+i*2),p<.39 and "w" or "c") end
+    for i=1,2 do
+      for j=0,6 do
+        local p=(j/7+t*(.46+noise(i)*.19))%1
+        local x=109+i*3+sin(t*1.9+p*8+i)*p*1.6+drift(t/3,i)*p
+        if p<.83 then d.p(x,67-p*(8+i*2),p<.39 and "w" or "c") end
       end
     end
   end
-  for i=1,5 do
-    local x=95+i*5
-    d.s(x,76+sin(i*3.21)*1.4,{".ww.","wyyw","zeez"})
+  for i=0,2 do
+    local x=111+i*3
+    d.p(x,69,"w");d.p(x,68,"y")
   end
   d.s(58,d.small and 49 or 51,cat)
   local a=sin(t*1.85)*2

@@ -38,7 +38,10 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
   local fine=view and view.id=="spring_festival" and not view.international and view.near>.53
     and vim.fn.strdisplaywidth("⣿")==1
   local dots,inks
-  if view then
+  local zodiac
+  if view and view.id=="zodiac" then
+    zodiac=require("jieqi.zodiac").frame(view.year,time,sky_time,width,height*2,pal)
+  elseif view then
     offset=#pal
     local renderer=view.international and international
       or (view.id=="lantern_festival" and street or close)
@@ -74,9 +77,11 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
     end,sky_offset)
   end
   local function pixel(x,y)
+    if zodiac then return zodiac[y*width+x] end
     -- Calendar progress controls zoom and props, never scene opacity.
     if view then
-      local role=lane(x/width,y/(height*2))
+      local role,person=lane(x/width,y/(height*2),true)
+      if person then return offset+role end
       return detail(x,y,role) or offset+role
     end
     local at=y*width+x

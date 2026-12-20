@@ -138,6 +138,13 @@ function M.setup(opts)
   validate(opts)
   if s and s.timer then s.timer:stop(); s.timer:close() end
   s={ opts=opts, auto=opts.editor_themes and opts.auto, date_provider=opts.date_provider }
+  -- A file session can show its daily reminder before Snacks is attached.
+  if vim.g.jieqi_international==nil then
+    local saved=require("jieqi.state").read("welcome")
+    if saved and type(saved.international)=="boolean" then
+      vim.g.jieqi_international=saved.international and 1 or 0
+    end
+  end
   require("jieqi.popup").reset()
   local ag=vim.api.nvim_create_augroup("JieqiTheme",{clear=true})
   vim.api.nvim_create_autocmd("ColorScheme",{group=ag,callback=function()
@@ -169,7 +176,7 @@ function M.setup(opts)
   vim.api.nvim_create_user_command("JieqiDate",function(a)
     if not dates.parse(a.args) then notify("请输入有效 YYYY-MM-DD",vim.log.levels.WARN);return end
     local target=M.plan(a.args,s.opts)
-    notify(a.args.." → "..target)
+    notify(require("jieqi.calendar").date_label(a.args).." → "..target)
   end,{nargs=1,force=true})
   vim.api.nvim_create_user_command("JieqiHistory",function(a)
     require("jieqi.archive").open(a.args)

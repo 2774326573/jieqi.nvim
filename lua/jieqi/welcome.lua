@@ -22,10 +22,7 @@ local function allowed_motion()
   local g=vim.g.jieqi_welcome_motion
   return g~=false and g~=0 and vim.env.NVIM_JIEQI_MOTION~="0"
 end
-local function allowed_international()
-  local g=vim.g.jieqi_international
-  return g~=false and g~=0
-end
+local allowed_international=calendar.international_enabled
 
 local function stop_motion()
   if timer and not timer:is_closing() then timer:stop() end
@@ -279,7 +276,12 @@ function M.sections()
         clock_text=clock_text.." · "..require("jieqi.landscape").shichen(t)
       end
       local title=season=="summer" and not weather.light(season).dark and "夏日飞鸟" or style.name
-      local head={"节 序",title,c.date,calendar.lunar_label(c.date),clock_text}
+      if scene and scene.id=="zodiac" then title="岁末烟花" end
+      local head={"节 序",title,calendar.date_label(c.date),calendar.lunar_label(c.date)}
+      local countdown=calendar.countdown(c.date)
+      if countdown then head[#head+1]=countdown end
+      head[#head+1]=clock_text
+      local padding=countdown and 1 or 2
       local wide=is_wide(dashboard)
       if not wide then
         for _, line in ipairs(calendar.week(c.date)) do head[#head+1]=line end
@@ -322,11 +324,11 @@ function M.sections()
       if wide then
         return {
           {header="公历月历\n"..table.concat(calendar.month(c.date),"\n"),pane=1,padding=2},
-          {header=table.concat(head,"\n"),pane=1,padding=2},
+          {header=table.concat(head,"\n"),pane=1,padding=padding},
           {header="天气\n"..table.concat(weather.lines(),"\n"),pane=1,padding=2},
         }
       end
-      return {header=table.concat(head,"\n"),padding=2}
+      return {header=table.concat(head,"\n"),padding=padding}
     end,
     menu_sections,
     task_sections,
@@ -373,9 +375,6 @@ function M.attach(snacks)
     vim.g.jieqi_welcome_motion=saved.motion and 1 or 0
   end
   if saved and saved.shichen==true and vim.g.jieqi_shichen==nil then vim.g.jieqi_shichen=1 end
-  if saved and type(saved.international)=="boolean" and vim.g.jieqi_international==nil then
-    vim.g.jieqi_international=saved.international and 1 or 0
-  end
   sky_mode=saved and saved.sky=="season" and "season" or "auto"
   local function set_sky(mode)
     if mode~="auto" and mode~="season" then return nil,"请选择 auto 或 season" end
@@ -413,9 +412,21 @@ function M.attach(snacks)
   vim.api.nvim_create_user_command("JieqiFestival",function(args)
     require("jieqi.festival_preview").open(args.args,allowed_motion())
   end,{nargs="?",force=true,complete=function() return require("jieqi.festival_preview").names() end})
+  vim.api.nvim_create_user_command("JieqiZodiac",function(args)
+    local year=args.args=="" and require("jieqi.dates").parse(require("jieqi").context().date)
+      or tonumber(args.args:match("^%d%d%d%d$"))
+    if not year or year<1 or year>9998 then
+      vim.notify("请输入四位年份，例如 :JieqiZodiac 2026",vim.log.levels.WARN)
+      return
+    end
+    require("jieqi.festival_preview").open("",allowed_motion(),year)
+  end,{nargs="?",force=true})
   vim.api.nvim_create_user_command("JieqiCalendar",function()
     local date=require("jieqi").context().date
-    local lines={date,calendar.lunar_label(date),""}
+    local lines={calendar.date_label(date),calendar.lunar_label(date)}
+    local countdown=calendar.countdown(date)
+    if countdown then lines[#lines+1]=countdown end
+    lines[#lines+1]=""
     vim.list_extend(lines,calendar.month(date))
     local width=20
     for _,line in ipairs(lines) do width=math.max(width,vim.fn.strdisplaywidth(line)) end
@@ -441,6 +452,13 @@ function M.attach(snacks)
       if vim.api.nvim_buf_is_valid(buf) and vim.api.nvim_win_is_valid(board.view.win)
         and vim.api.nvim_win_get_buf(board.view.win)==buf then
         draw_board(board)
+        -- A shorter window can retain the old scroll offset and hide the year.
+        -- Re-anchor once on resize, never during ordinary clock redraws.
+        local height=vim.api.nvim_win_get_height(board.view.win)
+        if board.height~=height and active_board()==board and vim.fn.line(".")<=height then
+          vim.fn.winrestview({topline=1})
+        end
+        board.height=height
       end
     end
     sync_clock()

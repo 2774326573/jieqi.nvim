@@ -7,13 +7,7 @@ local M = {}
 local floor, abs, sin, cos = math.floor, math.abs, math.sin, math.cos
 local function clamp(x) return math.max(0, math.min(1, x)) end
 
-M.holidays = {
-  ["01-01"] = { id = "new_year", name = "元旦", label = "元旦 · 钟楼跨年" },
-  ["02-14"] = { id = "valentines", name = "情人节", label = "情人节 · 河岸灯桥" },
-  ["05-01"] = { id = "labor_day", name = "劳动节", label = "劳动节 · 晴日林荫" },
-  ["10-31"] = { id = "halloween", name = "万圣节", label = "万圣节 · 秋夜南瓜巷" },
-  ["12-25"] = { id = "christmas", name = "圣诞节", label = "圣诞节 · 雪夜松灯" },
-}
+M.holidays = require("jieqi.dates").holidays
 
 local colors = {
   -- 1..2 sky, 3..4 hills, 5..8 walls/roof, 9..12 ground, 13..17 lights/accents, 18..23 people/trees, 24 sky highlight

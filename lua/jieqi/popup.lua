@@ -96,15 +96,18 @@ local function truncate(text, width)
   return head .. "…"
 end
 
-local function build_lines(c, summary)
+local function build_lines(c, summary, manual)
   local out, hls = {}, {}
   local function push(text, hl)
     out[#out + 1] = text
     if hl then hls[#out] = hl end
   end
-  if c.festival then
-    local fest = palette.themes[c.festival]
-    push("今日节日 · " .. fest[1])
+  local calendar = require("jieqi.calendar")
+  if manual then push(calendar.date_label(c.date)) end
+  local countdown = calendar.countdown(c.date, not manual and 3)
+  if countdown then
+    local theme = c.festival and palette.themes[c.festival]
+    push(countdown .. (theme and (" · " .. theme[1]) or ""))
   end
   for i = 1, math.min(2, #c.events) do push("纪念日 · " .. c.events[i].name) end
   if #c.events > 2 then push(("另有 %d 项纪念日"):format(#c.events - 2)) end
@@ -139,8 +142,8 @@ end
 function M.show(c, manual)
   tasks.define_highlights()
   local summary = tasks.summary()
-  local lines, hls = build_lines(c, summary)
-  if #lines == 0 and manual then lines = { "今天没有节日、纪念日或未完成事项" } end
+  local lines, hls = build_lines(c, summary, manual)
+  if manual and #lines == 1 then lines[2] = "今天没有节日、纪念日或未完成事项" end
   if #lines == 0 or vim.o.columns < 28 or vim.o.lines < 14 then return false end
   local width = math.min(50, vim.o.columns - 6)
   for i, text in ipairs(lines) do lines[i] = " " .. truncate(text, width - 2) end

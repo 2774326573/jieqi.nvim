@@ -7,6 +7,20 @@
 - **清单浮窗**：重要事项置顶，任务、待办、已完成分开。当前清单保存在本机 `stdpath("state")/jieqi/tasks.json`，跨天完成记录保存在同目录的 `history.sqlite3`。不联网、不同步、不读系统日历。暂不支持同时在多个 Neovim 实例编辑同一个清单，内容冲突时请先刷新。
 - **写代码时的浮窗**：当天第一次进入编辑区时提示节日、纪念日、重要事项以及未完成数。普通模式才弹出，不抢焦点，数秒后关闭；不替代、也不拦截 LSP 诊断、终端或其他通知。每个 Neovim 进程每天最多自动弹出一次；无内容不弹出。可关闭重要事项正文，只显示数量。
 
+## 生肖迎新
+
+欢迎页、清单、月历、信息浮窗和日期查询会在公历日期旁显示农历干支与生肖。以春节为分界，例如 2027 年 1 月 1 日仍显示「丙午马年」，2 月 6 日起显示「丁未羊年」。农历年份使用内置的 2025–2036 年节日表。
+
+公历 12 月 30 日和 31 日，Snacks 欢迎页自动播放当年和来年两只生肖相互拜年的像素动画。1 月 1 日恢复原有的元旦场景。动画沿用欢迎页的动效开关，关闭时显示静态画面。
+
+运行 `:JieqiZodiac` 预览今年年末的画面，也可用 `:JieqiZodiac 2026` 查看马迎羊。按 `h` / `l` 切换年份，空格暂停或继续，`r` 重播，`q` 或 Esc 关闭。不修改系统日期和真实欢迎页。
+
+## 节日倒计时
+
+欢迎页、`:JieqiCalendar` 和 `:JieqiInfo` 显示最近的节日和日期，例如「距冬至还有 2 天 · 12月22日」。按节序配置的时区计算自然日，节日当天显示「今天是冬至」，次日自动转向下一个节日。节日重合时并列显示。
+
+开启每日提醒后，节前 3 天和节日当天进入编辑区也会看到提示。倒计时使用内置日历，离线可用。在 Snacks 欢迎页按 `w` 再按 `g`，可以同时开关国际节日场景和倒计时中的国际节日。
+
 ## 节日像素预览
 
 运行 `:JieqiFestival` 浏览 13 个节日，也可以直接输入 `:JieqiFestival 中秋` 或用 Tab 补全英文标识。按 `h` / `l` 切换，空格暂停或继续，`r` 换一组随机动效并重播，`q` 或 Esc 退出。切换节日时画面用约 0.6 秒淡入淡出，连续切换会从当前画面接续。预览使用独立窗口和示例时段，不改日期、天气或清单。建议使用真彩色终端，窗口越大越容易看到细节。
@@ -47,7 +61,7 @@ return {
     event = vim.fn.argc(-1) == 0 and "VimEnter" or "VeryLazy",
     cmd = {
       "JieqiWelcome", "JieqiList", "JieqiInfo", "JieqiDate", "JieqiSettings",
-      "JieqiCalendar", "JieqiArt", "JieqiMotion", "JieqiWeather", "JieqiWeatherCity",
+      "JieqiCalendar", "JieqiArt", "JieqiMotion", "JieqiWeather", "JieqiWeatherCity", "JieqiZodiac",
     },
     dependencies = { "folke/snacks.nvim" },
     config = function()
@@ -132,6 +146,7 @@ return {
 | `:JieqiTheme mid_autumn` | 手动锁定中秋主题，持续到本次退出或恢复自动 |
 | `:JieqiTheme auto` / `:JieqiTheme off` | 恢复自动 / 停用自动并回日常色 |
 | `:JieqiDate 2027-02-06` | 查这天会用什么主题，不改变当前设置 |
+| `:JieqiZodiac [年份]` | 预览对应年份 12 月 30、31 日的生肖动画（Snacks） |
 | 欢迎页 `f` / `e` / `l` | 打开文件 / 新建缓冲区 / 去清单 |
 | 清单 `t` / `a` | 添加任务 / 待办 |
 | 清单 `!` / `Enter` | 标记或取消重要 / 切换完成 |

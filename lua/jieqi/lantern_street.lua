@@ -1,4 +1,5 @@
 local path=require("jieqi.scene_path")
+local cycle=require("jieqi.festival_cycle")
 local gait=require("jieqi.scene_gait")
 local arrival=require("jieqi.arrival")
 -- Original character-grid scenery. No third-party artwork or image files.
@@ -179,7 +180,7 @@ function M.sample(view,light,t)
   end
   local people=figures(view,light,t)
   local glow=M.lamp_strength(view,light)
-  local scale=.69+.31*view.near
+  local scale=cycle.zoom(view)
   return function(sx,sy)
     local x=.50+(sx-.50)/scale
     local y=.53+(sy-.53)/scale

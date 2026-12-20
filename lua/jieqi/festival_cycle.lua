@@ -1,6 +1,13 @@
 -- Festival dates follow the configured cultural calendar, independently of lighting.
 local dates,data=require("jieqi.dates"),require("jieqi.data")
 local M={}
+-- Bounded scenes must fill the viewport even at the farthest camera
+-- position. Sampling beyond the plate repeats the first/last actor pixel.
+function M.zoom(view)
+  if view.international then return 1 end
+  if view.id=="lantern_festival" then return .69+.31*view.near end
+  return 1+.03*view.near
+end
 M.ids={"spring_festival","lantern_festival","qingming","dragon_boat","qixi","mid_autumn","double_ninth","winter_solstice"}
 M.titles={
   spring_festival={"巷口备年","贴联备席","收席送客"},
@@ -18,9 +25,13 @@ local function fraction(clock)
   if not h then return 0 end
   return math.max(0,math.min(1439,tonumber(h)*60+tonumber(m)))/1440
 end
+function M.year_end(year)
+  return {id="zodiac",stage=tostring(year),year=year,near=1}
+end
 function M.view(iso,clock,festival)
   local y=dates.parse(iso)
   if not y then return nil end
+  if iso:sub(6)=="12-30" or iso:sub(6)=="12-31" then return M.year_end(y) end
   local t=fraction(clock)
   local candidates={}
   local nxt=dates.next_day(iso)
@@ -56,6 +67,7 @@ function M.view(iso,clock,festival)
   return best
 end
 function M.title(view)
+  if view.id=="zodiac" then return "春节迎"..require("jieqi.calendar").year_label(view.year+1) end
   local slot=({approach=1,setup=2,depart=3})[view.stage]
   return slot and M.titles[view.id][slot]
 end

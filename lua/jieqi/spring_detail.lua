@@ -1,6 +1,7 @@
 -- Spring close-ups: keep half-block color on the lantern body, use Braille
 -- only for its fine fringe and sky sparks. Each character contains 2x4 dots.
 local M={}
+local cycle=require("jieqi.festival_cycle")
 local floor,sin,cos=math.floor,math.sin,math.cos
 local lamps={{.135,.337,.094},{.865,.301,.088}}
 local bursts={{.17,.161,.12},{.83,.115,.135},{.468,.055,.067}}
@@ -12,7 +13,7 @@ end
 
 function M.frame(view,light,time,w,h,lane)
   local cells={}
-  local zoom=.73+.27*view.near
+  local zoom=cycle.zoom(view)
   local function dot(u,v,ink,sky)
     if sky and lane(.5+(u-.5)*zoom,.54+(v-.54)*zoom)~=1 then return end
     local sx,sy=.5+(u-.5)*zoom,.54+(v-.54)*zoom

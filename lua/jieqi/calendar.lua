@@ -1,5 +1,14 @@
 local M={}
 local dates=require("jieqi.dates")
+local stems={"甲","乙","丙","丁","戊","己","庚","辛","壬","癸"}
+local branches={"子鼠","丑牛","寅虎","卯兔","辰龙","巳蛇","午马","未羊","申猴","酉鸡","戌狗","亥猪"}
+function M.year_label(year)
+  return stems[(year-4)%10+1]..branches[(year-4)%12+1].."年"
+end
+function M.date_label(iso)
+  local year=dates.lunar_year(iso)
+  return year and iso.." · "..M.year_label(year) or iso
+end
 local names={"正","二","三","四","五","六","七","八","九","十","冬","腊"}
 local numbers={"一","二","三","四","五","六","七","八","九","十"}
 local function weekday(y,m,d)
@@ -20,6 +29,16 @@ function M.lunar_label(iso)
   if not v then return "农历 · 日期超出内置范围" end
   local m,d=tonumber(v:sub(1,2)),tonumber(v:sub(4,5))
   return "农历 · "..(leap and "闰" or "")..names[m].."月"..lunar_word(d)
+end
+function M.international_enabled()
+  local g=vim.g.jieqi_international
+  return g~=false and g~=0
+end
+function M.countdown(iso,limit)
+  local name,days,month,day=dates.next_festival(iso,M.international_enabled())
+  if not name or (limit and days>limit) then return nil end
+  if days==0 then return "今天是"..name end
+  return ("距%s还有 %d 天 · %d月%d日"):format(name,days,month,day)
 end
 function M.month(iso)
   local y,m,d=dates.parse(iso)
