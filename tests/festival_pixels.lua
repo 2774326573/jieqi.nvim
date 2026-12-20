@@ -46,4 +46,16 @@ vim.wait(350,function() return false end)
 assert(first==snapshot(buf))
 key("q")
 assert(not api.nvim_buf_is_valid(buf) and api.nvim_get_current_win()==original)
+-- With no playback timer, switching must paint the new scene on the first draw.
+win=preview.open("中秋",false)
+buf=api.nvim_win_get_buf(win)
+local function corner()
+  local mark=api.nvim_buf_get_extmarks(buf,marks,0,-1,{details=true,limit=1})[1]
+  local group=mark[4].virt_text[1][2]
+  return api.nvim_get_hl(api.nvim_get_hl_ns({winid=win}),{name=group,link=false}).bg
+end
+local night=assert(corner())
+key("l")
+assert(corner()~=night,"disabled preview stayed on the previous scene")
+key("q")
 print("PASS: 13 live holiday layers, stable redraws, random phases, preview keys and cleanup")

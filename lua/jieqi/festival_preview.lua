@@ -67,7 +67,7 @@ function M.open(arg,enabled)
     local light=landscape.light(season,clock or "21:25")
     local v={id=id,stage="festival",near=1,day=clock=="15:00" and .62 or .9,
       cue=index==1 and "midnight" or nil,international=index>8}
-    canvas.draw(dash,season,ns,index<=8 and id or nil,time(),light,v,offset,nil,transition)
+    canvas.draw(dash,season,ns,index<=8 and id or nil,time(),light,v,offset,nil,enabled and transition or nil)
   end
   local function play()
     started=vim.uv.hrtime()

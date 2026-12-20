@@ -17,8 +17,9 @@ package.loaded["jieqi.canvas"]={draw=function(_,season,_,_,t,_,_,offset)
 end}
 require("jieqi").setup({date_provider=function() return "2026-12-17" end,editor_themes=false,welcome=false,reminders=false})
 local snacks={config={dashboard={}},dashboard={}}
+local dash={win=api.nvim_get_current_win(),buf=api.nvim_get_current_buf(),lines={}}
 local function redraw()
-  snacks.config.dashboard.sections[1]({win=api.nvim_get_current_win(),buf=api.nvim_get_current_buf(),lines={}})
+  snacks.config.dashboard.sections[1](dash)
   api.nvim_exec_autocmds("User",{pattern="SnacksDashboardUpdatePost"})
 end
 snacks.dashboard.update=redraw
@@ -54,6 +55,15 @@ vim.wait(320,function() return false end)
 assert(#samples==count,"hidden dashboard still drawing")
 vim.cmd.tabclose()
 advances("snow did not resume")
+vim.cmd.JieqiSettings()
+local settings=api.nvim_get_current_win()
+local function key(k) api.nvim_feedkeys(k,"mx",false) end
+key("a")
+assert(samples[#samples]==-1,"settings left the last animated frame on the dashboard")
+key("a")
+assert(samples[#samples]>=0 and api.nvim_get_current_win()==settings,"settings failed to resume in place")
+advances("motion did not restart behind settings")
+key("q")
 vim.cmd.JieqiMotion()
 assert(samples[#samples]==-1,"disabled motion must clear particles")
 count=#samples

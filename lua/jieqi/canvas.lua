@@ -32,14 +32,13 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
   if height<12 or width<32 then return end
   light=light or landscape.light(season,"12:00")
   local pal=landscape.palette(season,light)
-  local back=landscape.sample(season,light,width,height*2)
+  local back=not view and landscape.sample(season,light,width,height*2)
   local sky_time=time and time+(sky_offset or 0)
-  local active=view and view.near>0
   local lane,offset,detail
-  local fine=active and view.id=="spring_festival" and not view.international and view.near>.53
+  local fine=view and view.id=="spring_festival" and not view.international and view.near>.53
     and vim.fn.strdisplaywidth("⣿")==1
   local dots,inks
-  if active then
+  if view then
     offset=#pal
     local renderer=view.international and international
       or (view.id=="lantern_festival" and street or close)
@@ -55,10 +54,10 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
       inks=spring_detail.colors()
     end
   end
-  if sky and not active then
+  if sky and not view then
     back=require("jieqi.sky").landscape(sky,sky_time or 0,width,height*2,pal,light,back,street.mix)
   end
-  local effect=not active and time and motion.scene_effect(season,light,festival,sky)
+  local effect=not view and time and motion.scene_effect(season,light,festival,sky)
   local moving=effect and motion.frame(effect,sky_time,width,height*2,sky) or {}
   if effect=="spring_petals" then pal[15],pal[17]="#E799AC","#FFE2E7" end
   if effect=="summer_fireflies" then pal[15],pal[17]="#B5C95F","#FAFF9C" end
@@ -66,8 +65,8 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
   if effect=="winter_snow" or effect=="winter_solstice" then
     pal[15],pal[17],pal[16]="#94B4D1","#D1EBFF","#FFFFFF"
   end
-  local foreground=not active and front.frame(festival,nil,width,height*2) or {}
-  if not active and time and not festival then
+  local foreground=not view and front.frame(festival,nil,width,height*2) or {}
+  if not view and time and not festival then
     local roles={D=25,R=26,G=27,S=28,W=29,B=30}
     vim.list_extend(pal,{"#182039","#F34243","#FFC548","#FFD4A5","#FFFFFF","#4186C8"})
     arrival.mascot(time,width,height*2,function(x,y,ink)
@@ -75,30 +74,18 @@ function M.draw(dashboard, season, namespace, festival, time, light, view, sky_o
     end,sky_offset)
   end
   local function pixel(x,y)
-    local at=y*width+x
-    if active then
-      local u,v=x/width,y/(height*2)
-      -- Reveal the walkable portion and side walls first. The existing
-      -- ridge is still visible in the farthest part of the approach.
-      local threshold=(1-v)*.74+(1-math.abs(u-.5)*2)*.19
-      local weight=view.near>=1 and 6 or math.max(0,math.min(6,math.floor(((view.near-threshold)/.21+.5)*6+.5)))
-      if weight==6 then
-        local role=lane(u,v)
-        return detail(x,y,role) or offset+role
-      end
-      if weight>0 then
-        local land,object=back(x,y),lane(u,v)
-        local role=100+((land-1)*24+(object-1))*5+weight
-        if not pal[role] then pal[role]=street.mix(pal[land],pal[offset+object],weight/6) end
-        return role
-      end
+    -- Calendar progress controls zoom and props, never scene opacity.
+    if view then
+      local role=lane(x/width,y/(height*2))
+      return detail(x,y,role) or offset+role
     end
+    local at=y*width+x
     return foreground[at] or moving[at] or back(x,y)
   end
   local frame,fade
   if transition then
-    if active and time then
-      frame,fade=require("jieqi.festival_transition").begin(transition,view,width,height)
+    if time then
+      frame,fade=require("jieqi.festival_transition").begin(transition,view or {id=season},width,height)
     else
       transition.frame,transition.from,transition.width=nil,nil,nil
     end

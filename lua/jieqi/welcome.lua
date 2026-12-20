@@ -74,8 +74,8 @@ local function sync_motion()
   local sky=board.sky
   local motion=require("jieqi.motion")
   local id=motion.scene_effect(board.season,weather.light(board.season),board.festival,sky) or "arrival"
-  if board.scene and board.scene.near>0 then id=board.scene.id end
-  local continuous=(board.scene and board.scene.near>0) or not board.festival or motion.continuous(id,sky)
+  if board.scene then id=board.scene.id end
+  local continuous=board.scene~=nil or not board.festival or motion.continuous(id,sky)
   if not focused and not continuous then stop_motion(); return end
   if current==board and board.effect==id and board.continuous==continuous then return end
   stop_motion()
@@ -88,7 +88,7 @@ local function sync_motion()
   if board.elapsed>=board.duration then return end
   current,board.started=board,vim.uv.hrtime()
   timer=timer or assert(vim.uv.new_timer())
-  local cadence=(continuous or (board.scene and board.scene.near>0)) and 100 or 75
+  local cadence=continuous and 100 or 75
   timer:start(cadence,cadence,function()
     if queued then return end
     queued=true
@@ -101,7 +101,7 @@ local function sync_motion()
       local t=draw_board(current)
       if t and t>=current.duration then
         stop_motion()
-      elseif t and t>1.8 and current.sky and current.festival and not (current.scene and current.scene.near>0) then
+      elseif t and t>1.8 and current.sky and current.festival and not current.scene then
         local kind=current.sky.kind
         local interval=(current.effect=="local_cloud" or kind=="fog" or current.effect=="stars") and 300 or 100
         if timer:get_repeat()~=interval then timer:set_repeat(interval) end
@@ -289,14 +289,14 @@ function M.sections()
       end
       local international=allowed_international() and require("jieqi.international")
       local intl_day=international and international.match(c.date) or nil
-      local has_trad_scene=c.festival~=nil or (scene~=nil and (scene.near or 0)>0)
+      local has_trad_scene=c.festival~=nil or scene~=nil
       if not has_trad_scene and intl_day then
         boards[dashboard.buf].scene=international.view(c.date,calendar_t)
         scene=boards[dashboard.buf].scene
       end
       -- Keep dedicated holiday artwork intact. The two winter illustrations
       -- have their own outdoor masks for local weather.
-      local special=scene and scene.near>0 and scene.id or c.festival
+      local special=scene and scene.id or c.festival
       board.sky=nil
       if not special or special=="winter_solstice" or special=="christmas" then
         board.sky=weather.sky(sky_mode)
@@ -338,7 +338,7 @@ function M.attach(snacks)
   snacks.config.dashboard.sections=M.sections()
   local group=vim.api.nvim_create_augroup("JieqiSnacksWelcome",{clear=true})
   local function redraw()
-    if active_board() then snacks.dashboard.update() end
+    if motion_board() then snacks.dashboard.update() end
   end
   M.refresh_dashboard = redraw
   local function stop_clock()
@@ -361,7 +361,7 @@ function M.attach(snacks)
   -- Only an explicit switch back on replays a finished entrance.
   local function set_motion(enabled)
     vim.g.jieqi_welcome_motion=enabled and 1 or 0
-    local board=active_board()
+    local board=motion_board()
     if board then
       if enabled then board.effect=nil end
       redraw()

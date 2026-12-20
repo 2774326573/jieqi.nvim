@@ -72,6 +72,13 @@ for _,id in ipairs({"winter_solstice","christmas"}) do
     assert(render("winter",profile(code),5,v)~=render("winter",profile(code),25,v),id.." static "..code)
   end
 end
+-- The solstice window must show the selected weather even before festival day.
+local approach=require("jieqi.festival_cycle").view("2026-12-20","18:01")
+assert(approach.id=="winter_solstice" and approach.stage=="approach")
+local clear=render("winter",profile(0),7,approach)
+local snow=render("winter",nil,7,approach)
+assert(clear~=snow,"switching from clear weather to seasonal snow left the scene unchanged")
+assert(snow~=render("winter",nil,13,approach),"seasonal snow froze before the solstice")
 assert(weather.sky().kind=="waiting" and not weather.sky("season"))
 vim.system=function(args,_,cb)
   assert(args[#args]:find("wind_speed_10m,wind_direction_10m,cloud_cover",1,true))
